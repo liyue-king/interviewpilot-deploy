@@ -1,0 +1,105 @@
+# =============================================================================
+# InterviewPilot — AI数字面试官平台 容器编排
+# =============================================================================
+# 一键启动:
+#   docker-compose up -d
+#
+# 服务清单:
+#   mysql:8.0     → 3306  (关系型数据库)
+#   redis:7-alpine → 6379  (缓存/会话)
+#   backend       → 8001  (FastAPI)
+#   frontend      → 80    (Nginx + Vue SPA)
+# =============================================================================
+
+services:
+  # ──────────────────────────────────────────────────────────────────
+  # MySQL 8.0 — 关系型数据库
+  # ──────────────────────────────────────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: interviewpilot-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-interviewpilot}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - interviewpilot-net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ──────────────────────────────────────────────────────────────────
+  # Redis 7 Alpine — 缓存 & 会话
+  # ──────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: interviewpilot-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - interviewpilot-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ──────────────────────────────────────────────────────────────────
+  # Backend — FastAPI 后端
+  # ──────────────────────────────────────────────────────────────────
+  backend:
+    build: ./backend
+    container_name: interviewpilot-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      # 覆盖为容器内服务地址
+      - MYSQL_HOST=mysql
+      - MYSQL_PORT=3306
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - CORS_ORIGINS=http://localhost
+    ports:
+      - "8001:8001"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - interviewpilot-net
+
+  # ──────────────────────────────────────────────────────────────────
+  # Frontend — Nginx + Vue SPA
+  # ──────────────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: /api/v1
+    container_name: interviewpilot-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - interviewpilot-net
+
+volumes:
+  mysql_data:
+  redis_data:
+
+networks:
+  interviewpilot-net:
+    driver: bridge

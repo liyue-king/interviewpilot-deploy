@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# IDE
+.idea/
+.vscode/
+
+# Node
+node_modules/
+frontend/dist/
+
+# 环境变量 (含密钥，禁止提交)
+.env
+*.env
+!.env.example
+
+# 密钥文件
+keys/
+
+# Docker
+docker-compose.override.yml
