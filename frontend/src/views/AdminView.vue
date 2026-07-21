@@ -4,8 +4,8 @@ import { useRouter } from 'vue-router'
 import { getAdminUsers, toggleMember, toggleAdmin } from '@/api'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
-import TopNav from '@/components/layout/TopNav.vue'
-import SiteFooter from '@/components/layout/SiteFooter.vue'
+import AppNav from '@/components/layout/AppNav.vue'
+import AppFooter from '@/components/layout/AppFooter.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -65,7 +65,7 @@ onMounted(() => {
 
 <template>
   <div class="admin-page">
-    <TopNav />
+    <AppNav />
     <main class="admin-main">
       <header class="admin-header">
         <h1 class="admin-title">管理后台</h1>
@@ -130,7 +130,7 @@ onMounted(() => {
         </div>
       </section>
     </main>
-    <SiteFooter />
+    <AppFooter />
   </div>
 </template>
 

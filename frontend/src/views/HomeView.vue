@@ -1,812 +1,341 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import { getInterviewerProfiles } from '@/api'
+import AppNav from '@/components/layout/AppNav.vue'
+import AppFooter from '@/components/layout/AppFooter.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
-const profiles = ref([])
-const isLoggedIn = computed(() => userStore.isLoggedIn)
-const showMenu = ref(false)
 
-onMounted(() => {
-  getInterviewerProfiles().then((res) => {
-    profiles.value = res.data || []
-  }).catch(() => {})
-})
+const stats = [
+  { value: '50K+', label: '活跃开发者' },
+  { value: '120K+', label: '模拟面试' },
+  { value: '4.9', label: '平均评分' },
+  { value: '95%', label: '推荐率' },
+]
 
-function handleClickOutside(e) {
-  if (showMenu.value && !e.target.closest('.user-avatar')) {
-    showMenu.value = false
-  }
-}
-onMounted(() => document.addEventListener('click', handleClickOutside))
-onUnmounted(() => document.removeEventListener('click', handleClickOutside))
+const features = [
+  {
+    icon: 'mic',
+    title: '语音模拟面试',
+    desc: 'AI 实时提问，支持语音回答与转录，还原真实高压面试场景。',
+    gradient: 'linear-gradient(135deg, #6366F1, #8B5CF6)',
+  },
+  {
+    icon: 'analytics',
+    title: '多维度评分',
+    desc: '技术深度、表达沟通、逻辑思维等多维度量化分析，精准定位水平。',
+    gradient: 'linear-gradient(135deg, #10B981, #34D399)',
+  },
+  {
+    icon: 'target',
+    title: '薄弱点打击',
+    desc: '自动识别知识盲区，生成个性化学习路径，让训练更有针对性。',
+    gradient: 'linear-gradient(135deg, #F59E0B, #EF4444)',
+  },
+  {
+    icon: 'forum',
+    title: 'AI 追问深挖',
+    desc: '根据你的回答智能追问，考察底层原理与项目实战经验。',
+    gradient: 'linear-gradient(135deg, #EC4899, #8B5CF6)',
+  },
+  {
+    icon: 'description',
+    title: '结构化报告',
+    desc: '面试结束即生成雷达图、参考答案与改进建议，可导出分享。',
+    gradient: 'linear-gradient(135deg, #3B82F6, #6366F1)',
+  },
+  {
+    icon: 'bolt',
+    title: '即时反馈',
+    desc: '异步流式响应，AI 评分秒级返回，无需等待即可查看本轮表现。',
+    gradient: 'linear-gradient(135deg, #8B5CF6, #EC4899)',
+  },
+]
 
-function goToLogin() { router.push('/login') }
-function goToRegister() { router.push('/register') }
-function goToDashboard() { router.push('/dashboard') }
-function goToInterview() { router.push('/interview/config') }
-function handleLogout() {
-  userStore.clearAuth()
-  showMenu.value = false
-  router.push('/')
-}
-
+const steps = [
+  { num: '01', title: '选择岗位', desc: 'Java / Python / 前端，匹配目标岗位题库' },
+  { num: '02', title: '配置难度', desc: '初级到高级，自适应你的当前水平' },
+  { num: '03', title: '全真模拟', desc: '15-20 分钟多轮问答，AI 实时评分追问' },
+  { num: '04', title: '复盘提升', desc: '查看报告，针对薄弱点持续训练' },
+]
 </script>
 
 <template>
   <div class="home-page">
-    <!-- Navigation -->
-    <nav class="home-nav">
-      <div class="nav-inner">
-        <router-link to="/" class="nav-brand">
-          <span class="material-symbols-outlined filled" style="color: var(--primary); font-size: 28px;">eco</span>
-          <span class="brand-text">InterviewPilot</span>
-        </router-link>
-        <div class="nav-links">
-          <router-link to="/" class="nav-link">首页</router-link>
-          <router-link to="/pricing" class="nav-link">价格</router-link>
-          <router-link to="/analysis" class="nav-link">关于</router-link>
-        </div>
-        <div class="nav-actions" v-if="isLoggedIn">
-          <span v-if="userStore.isMember" class="member-badge">
-            <span class="material-symbols-outlined" style="font-size:16px;">verified_user</span>
-            会员
-          </span>
-          <div class="user-avatar" @click="showMenu = !showMenu">
-            {{ userStore.username?.charAt(0)?.toUpperCase() || 'U' }}
-            <div v-if="showMenu" class="user-dropdown" @click.stop>
-              <div class="dropdown-header">
-                <span class="dropdown-name">{{ userStore.username }}</span>
-                <span class="dropdown-email">{{ userStore.email }}</span>
-              </div>
-              <div class="dropdown-menu">
-                <button class="dropdown-item" @click="goToDashboard">
-                  <span class="material-symbols-outlined">dashboard</span> 控制台
-                </button>
-                <button class="dropdown-item" @click="goToInterview">
-                  <span class="material-symbols-outlined">play_circle</span> 开始面试
-                </button>
-                <button class="dropdown-item dropdown-item--danger" @click="handleLogout">
-                  <span class="material-symbols-outlined">logout</span> 退出登录
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="nav-actions" v-else>
-          <button class="nav-link nav-link--login" @click="goToLogin">登录</button>
-          <el-button type="primary" class="cta-btn" @click="goToRegister">
-            免费开始
-          </el-button>
-        </div>
-      </div>
-    </nav>
+    <AppNav />
 
-    <!-- Hero Section -->
     <section class="hero">
-      <div class="hero-inner">
-        <div class="hero-content">
-          <div class="badge">
-            <span class="material-symbols-outlined filled" style="font-size: 14px; color: var(--primary);">eco</span>
-            <span>AI 驱动的面试模拟训练</span>
+      <div class="hero-bg">
+        <div class="glow glow-1"></div>
+        <div class="glow glow-2"></div>
+        <div class="grid-overlay"></div>
+      </div>
+      <div class="hero-inner container">
+        <div class="hero-content fade-in-up">
+          <div class="hero-badge">
+            <span class="material-symbols-outlined filled" style="font-size: 14px">auto_awesome</span>
+            <span>AI 驱动 · 实时评分 · 个性化训练</span>
           </div>
           <h1 class="hero-title">
-            让每一次面试，都成为通往 <span class="text-primary">offer</span> 的阶梯
+            让每一次面试<br />
+            都成为通往 <span class="gradient-text">offer</span> 的阶梯
           </h1>
           <p class="hero-desc">
-            基于大语言模型的实时反馈系统，覆盖 Java、Python、前端等主流技术栈。助你掌握技术沟通艺术，获得个性化提升路径。
+            基于大语言模型的实时反馈系统，覆盖 Java、Python、前端等主流技术栈。
+            多维度量化评分，精准定位薄弱点，助你拿下理想职位。
           </p>
           <div class="hero-actions">
-            <el-button type="primary" class="hero-btn" size="large" @click="$router.push(isLoggedIn ? '/dashboard' : '/register')">
-              {{ isLoggedIn ? '进入控制台' : '立即免费开始' }}
-            </el-button>
-            <el-button class="hero-btn hero-btn--ghost" size="large">
-              查看演示
-            </el-button>
+            <button class="btn btn-primary hero-btn" @click="router.push(userStore.isLoggedIn ? '/dashboard' : '/register')">
+              <span class="material-symbols-outlined">rocket_launch</span>
+              {{ userStore.isLoggedIn ? '进入控制台' : '立即免费开始' }}
+            </button>
+            <button class="btn btn-ghost hero-btn" @click="router.push('/pricing')">
+              查看价格
+            </button>
           </div>
-          <div class="trust-row">
-            <span>深受顶尖工程师信任</span>
+          <div class="hero-trust">
+            <span>深受开发者信赖</span>
             <div class="trust-logos">
-              <span class="trust-logo">Google</span>
-              <span class="trust-logo">Microsoft</span>
-              <span class="trust-logo">Stripe</span>
-              <span class="trust-logo">Meta</span>
+              <span>Google</span>
+              <span>·</span>
+              <span>Microsoft</span>
+              <span>·</span>
+              <span>Stripe</span>
+              <span>·</span>
+              <span>Meta</span>
             </div>
           </div>
         </div>
-        <div class="hero-visual">
-          <div class="hero-image-wrapper">
-            <div class="hero-image-placeholder">
-              <span class="material-symbols-outlined filled" style="font-size: 64px; color: var(--primary);">video_call</span>
-              <p class="hero-img-caption">AI 面试官交互场景</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
 
-    <!-- Features Grid -->
-    <section class="features">
-      <div class="features-inner">
-        <div class="section-header">
-          <h2>掌握核心技能</h2>
-          <p>我们的功能旨在结合传统的专注练习与现代机器学习的强大力量。</p>
-        </div>
-        <div class="feature-grid">
-          <div class="feature-card">
-            <div class="feature-icon" style="background: var(--primary-light); color: var(--primary);">
-              <span class="material-symbols-outlined filled">mic</span>
+        <div class="hero-visual fade-in-up stagger-2">
+          <div class="visual-card card-glass">
+            <div class="visual-header">
+              <div class="visual-dot" style="background: #EF4444"></div>
+              <div class="visual-dot" style="background: #F59E0B"></div>
+              <div class="visual-dot" style="background: #10B981"></div>
+              <span class="visual-title">面试进行中</span>
             </div>
-            <h3>语音模拟面试</h3>
-            <p>通过语音响应式 AI 模拟高压面试场景，难度会根据你的表现实时调整。</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-icon" style="background: var(--primary-light); color: var(--primary);">
-              <span class="material-symbols-outlined filled">analytics</span>
-            </div>
-            <h3>智能能力评估</h3>
-            <p>基于深度分析，全面拆解你的沟通能力、技术准确性和肢体语言表现。</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-icon" style="background: var(--primary-light); color: var(--primary);">
-              <span class="material-symbols-outlined filled">target</span>
-            </div>
-            <h3>薄弱点精准打击</h3>
-            <p>根据你的弱项定制专属课程，确保你的精力花在对求职最关键的地方。</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- How It Works -->
-    <section class="how-it-works">
-      <div class="section-header">
-        <h2>你的卓越之路</h2>
-      </div>
-      <div class="steps-grid">
-        <div class="step-card" v-for="(step, i) in steps" :key="i">
-          <div class="step-number">{{ step.num }}</div>
-          <h4>{{ step.title }}</h4>
-          <p>{{ step.desc }}</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- Testimonials -->
-    <section class="testimonials">
-      <div class="features-inner">
-        <div class="testimonial-grid">
-          <div class="testimonial-card" v-for="(t, i) in testimonials" :key="i">
-            <div class="stars">
-              <span class="material-symbols-outlined filled" style="color: var(--primary); font-size: 18px;">star</span>
-              <span class="material-symbols-outlined filled" style="color: var(--primary); font-size: 18px;">star</span>
-              <span class="material-symbols-outlined filled" style="color: var(--primary); font-size: 18px;">star</span>
-              <span class="material-symbols-outlined filled" style="color: var(--primary); font-size: 18px;">star</span>
-              <span class="material-symbols-outlined filled" style="color: var(--primary); font-size: 18px;">star</span>
-            </div>
-            <p class="testimonial-text">"{{ t.text }}"</p>
-            <div class="testimonial-author">
-              <div class="author-avatar">{{ t.initial }}</div>
-              <div>
-                <p class="author-name">{{ t.name }}</p>
-                <p class="author-role">{{ t.role }}</p>
+            <div class="visual-body">
+              <div class="visual-question">
+                <span class="q-label">AI 面试官</span>
+                <p>请描述一下 Redis 分布式锁的实现原理，以及如何防止超卖？</p>
+              </div>
+              <div class="visual-answer">
+                <span class="q-label user">你的回答</span>
+                <div class="typing-indicator">
+                  <span></span><span></span><span></span>
+                </div>
+              </div>
+              <div class="visual-score">
+                <div class="score-item">
+                  <span class="score-label">技术深度</span>
+                  <div class="score-bar">
+                    <div class="score-fill" style="width: 88%; background: var(--gradient-primary)"></div>
+                  </div>
+                  <span class="score-val">88</span>
+                </div>
+                <div class="score-item">
+                  <span class="score-label">表达沟通</span>
+                  <div class="score-bar">
+                    <div class="score-fill" style="width: 76%; background: var(--gradient-accent)"></div>
+                  </div>
+                  <span class="score-val">76</span>
+                </div>
               </div>
             </div>
           </div>
+          <div class="floating-tag tag-1">
+            <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent)">check_circle</span>
+            实时评分
+          </div>
+          <div class="floating-tag tag-2">
+            <span class="material-symbols-outlined" style="font-size: 16px; color: var(--primary-light)">bolt</span>
+            AI 追问
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- CTA -->
-    <section class="cta-section">
-      <div class="cta-card">
-        <h2>准备好迎接下一场面试了吗？</h2>
-        <p>加入 50,000+ 名开发者的行列，使用 InterviewPilot 在顶尖科技公司赢得理想职位。</p>
-        <el-button type="primary" class="cta-btn-large" size="large" @click="$router.push(isLoggedIn ? '/dashboard' : '/register')">
-          {{ isLoggedIn ? '进入控制台' : '立即开启免费训练' }}
-        </el-button>
-        <p class="cta-note">{{ isLoggedIn ? '持续练习，持续进步' : '无需绑定信用卡 · 包含 3 次免费模拟' }}</p>
+    <section class="stats-section">
+      <div class="container">
+        <div class="stats-grid">
+          <div v-for="s in stats" :key="s.label" class="stat-card">
+            <div class="stat-value gradient-text">{{ s.value }}</div>
+            <div class="stat-label">{{ s.label }}</div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- Footer -->
-    <SiteFooter />
+    <section class="features-section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-badge">核心能力</div>
+          <h2>掌握面试的每一个维度</h2>
+          <p>从提问到评分，从反馈到复盘，构建完整的面试训练闭环</p>
+        </div>
+        <div class="feature-grid">
+          <div
+            v-for="(f, i) in features"
+            :key="f.title"
+            class="feature-card glow-border fade-in-up"
+            :class="`stagger-${(i % 5) + 1}`"
+          >
+            <div class="feature-icon" :style="{ background: f.gradient }">
+              <span class="material-symbols-outlined filled">{{ f.icon }}</span>
+            </div>
+            <h3>{{ f.title }}</h3>
+            <p>{{ f.desc }}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="steps-section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-badge">使用流程</div>
+          <h2>四步开启你的训练</h2>
+        </div>
+        <div class="steps-grid">
+          <div v-for="(s, i) in steps" :key="s.num" class="step-card">
+            <div class="step-num">{{ s.num }}</div>
+            <h4>{{ s.title }}</h4>
+            <p>{{ s.desc }}</p>
+            <div v-if="i < steps.length - 1" class="step-arrow">
+              <span class="material-symbols-outlined">arrow_forward</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-section">
+      <div class="container">
+        <div class="cta-card card-glass">
+          <div class="cta-glow"></div>
+          <h2>准备好迎接下一场面试了吗？</h2>
+          <p>加入 50,000+ 名开发者的行列，用 InterviewPilot 拿下理想 offer</p>
+          <button class="btn btn-primary cta-btn" @click="router.push(userStore.isLoggedIn ? '/dashboard' : '/register')">
+            <span class="material-symbols-outlined">rocket_launch</span>
+            {{ userStore.isLoggedIn ? '进入控制台' : '立即开启免费训练' }}
+          </button>
+          <p class="cta-note">
+            {{ userStore.isLoggedIn ? '持续练习，持续进步' : '无需绑定信用卡 · 包含 3 次免费模拟' }}
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <AppFooter />
   </div>
 </template>
 
-<script>
-export default {
-  data() {
-    return {
-      steps: [
-        { num: '1', title: '完善资料', desc: '输入你的目标职位和经验等级，开启定制化体验。' },
-        { num: '2', title: '每日训练', desc: '每日 15 分钟专项练习，快速提升核心技术竞争力。' },
-        { num: '3', title: '全真模拟', desc: '进行 45 分钟深度模拟，完全还原真实面试的强度。' },
-        { num: '4', title: '面试复盘', desc: '多维度分析成长曲线，在准备充分后获得申请"绿灯"。' },
-      ],
-      testimonials: [
-        { text: 'InterviewPilot 彻底改变了我的准备方式。关于沟通清晰度的反馈帮我拿到了 Google 高级职位的 offer。', name: 'Sarah Jenkins', role: 'L5 软件工程师 @ Google', initial: 'S' },
-        { text: 'AI 模拟面试精准得惊人。它问的问题和我后来在 Stripe 面试中遇到的一模一样，绝对物超所值。', name: 'Marcus Thorne', role: '主任工程师 @ Stripe', initial: 'M' },
-        { text: '终于有工具关注技术沟通的细节，而不仅仅是盲目刷 LeetCode 题目了。这对职业发展非常重要。', name: 'Aria Chen', role: '产品经理 @ Airbnb', initial: 'A' },
-      ],
-    }
-  },
-}
-</script>
-
 <style scoped>
-.home-page {
-  min-height: 100vh;
-  background: var(--bg-base);
-}
+.home-page { min-height: 100vh; background: var(--bg-base); }
+
+.hero { position: relative; min-height: 88vh; display: flex; align-items: center; overflow: hidden; padding: 80px 0 60px; }
+.hero-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
+.glow { position: absolute; border-radius: 50%; filter: blur(100px); animation: float 12s ease-in-out infinite; }
+.glow-1 { top: -20%; left: -10%; width: 60%; height: 70%; background: radial-gradient(ellipse, var(--primary-glow), transparent 60%); }
+.glow-2 { bottom: -20%; right: -10%; width: 50%; height: 60%; background: radial-gradient(ellipse, var(--accent-glow), transparent 60%); animation-direction: reverse; }
+.grid-overlay { position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px); background-size: 48px 48px; mask-image: radial-gradient(ellipse at center, #000 30%, transparent 70%); }
+
+.hero-inner { display: grid; grid-template-columns: 1.1fr 1fr; gap: 64px; align-items: center; position: relative; z-index: 1; }
+
+.hero-badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: var(--radius-full); background: var(--primary-soft); border: 1px solid var(--border-primary); font-size: 13px; font-weight: 600; color: var(--primary-light); margin-bottom: 24px; }
+.hero-title { font-size: 56px; font-weight: 800; line-height: 1.1; letter-spacing: -0.03em; color: var(--text-primary); margin-bottom: 20px; }
+.hero-desc { font-size: 18px; color: var(--text-secondary); line-height: 1.7; max-width: 540px; margin-bottom: 32px; }
+.hero-actions { display: flex; gap: 14px; margin-bottom: 40px; }
+.hero-btn { height: 52px; padding: 0 28px; font-size: 15px; }
+.hero-trust { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; }
+.trust-logos { display: flex; gap: 8px; opacity: 0.7; }
+
+.hero-visual { position: relative; }
+.visual-card { border-radius: var(--radius-xl); padding: 0; overflow: hidden; box-shadow: var(--shadow-lg); border: 1px solid var(--border-strong); }
+.visual-header { display: flex; align-items: center; gap: 8px; padding: 14px 18px; background: var(--bg-deep); border-bottom: 1px solid var(--border); }
+.visual-dot { width: 12px; height: 12px; border-radius: 50%; }
+.visual-title { margin-left: 8px; font-size: 13px; color: var(--text-muted); font-weight: 500; }
+.visual-body { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.visual-question, .visual-answer { padding: 14px 16px; border-radius: var(--radius-md); }
+.visual-question { background: var(--primary-soft); border: 1px solid var(--border-primary); }
+.visual-answer { background: var(--bg-elevated); border: 1px solid var(--border); }
+.q-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--primary-light); display: block; margin-bottom: 6px; }
+.q-label.user { color: var(--text-muted); }
+.visual-question p { font-size: 14px; color: var(--text-primary); line-height: 1.6; }
+.typing-indicator { display: flex; gap: 4px; padding: 4px 0; }
+.typing-indicator span { width: 6px; height: 6px; border-radius: 50%; background: var(--primary-light); animation: pulse 1.4s infinite; }
+.typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+.typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+.visual-score { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.score-item { display: grid; grid-template-columns: 80px 1fr 32px; gap: 12px; align-items: center; }
+.score-label { font-size: 12px; color: var(--text-secondary); }
+.score-bar { height: 6px; background: var(--bg-deep); border-radius: var(--radius-full); overflow: hidden; }
+.score-fill { height: 100%; border-radius: var(--radius-full); animation: fadeInUp 1s ease-out; }
+.score-val { font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--text-primary); text-align: right; }
+
+.floating-tag { position: absolute; display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: var(--radius-full); background: var(--bg-surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-card); font-size: 12px; font-weight: 600; color: var(--text-primary); backdrop-filter: blur(12px); animation: float 6s ease-in-out infinite; }
+.tag-1 { top: -16px; right: -20px; }
+.tag-2 { bottom: 40px; left: -24px; animation-delay: 1s; }
+
+.stats-section { padding: 48px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--bg-deep); }
+.stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+.stat-card { text-align: center; padding: 20px; border-radius: var(--radius-md); background: var(--bg-surface); border: 1px solid var(--border); transition: var(--transition); }
+.stat-card:hover { border-color: var(--border-primary); transform: translateY(-2px); }
+.stat-value { font-size: 40px; font-weight: 800; line-height: 1; margin-bottom: 8px; }
+.stat-label { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
+
+.section-header { text-align: center; margin-bottom: 56px; }
+.section-badge { display: inline-block; padding: 4px 14px; border-radius: var(--radius-full); background: var(--primary-soft); border: 1px solid var(--border-primary); font-size: 12px; font-weight: 700; color: var(--primary-light); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 16px; }
+.section-header h2 { font-size: 40px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.02em; margin-bottom: 12px; }
+.section-header p { font-size: 16px; color: var(--text-secondary); max-width: 560px; margin: 0 auto; }
+
+.features-section { padding: 96px 0; }
+.feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.feature-card { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-xl); padding: 32px; transition: var(--transition); position: relative; overflow: hidden; }
+.feature-card:hover { transform: translateY(-6px); border-color: var(--border-primary); box-shadow: var(--shadow-lg), 0 0 60px var(--primary-glow); }
+.feature-icon { width: 56px; height: 56px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; margin-bottom: 20px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
+.feature-icon .material-symbols-outlined { font-size: 28px; color: #fff; }
+.feature-card h3 { font-size: 20px; font-weight: 700; color: var(--text-primary); margin-bottom: 10px; }
+.feature-card p { font-size: 14px; color: var(--text-secondary); line-height: 1.7; }
+
+.steps-section { padding: 96px 0; background: var(--bg-deep); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.steps-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+.step-card { position: relative; padding: 32px 24px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); transition: var(--transition); }
+.step-card:hover { border-color: var(--border-primary); transform: translateY(-4px); }
+.step-num { font-size: 32px; font-weight: 800; font-family: var(--font-mono); background: var(--gradient-text); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 16px; }
+.step-card h4 { font-size: 18px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px; }
+.step-card p { font-size: 14px; color: var(--text-secondary); line-height: 1.6; }
+.step-arrow { position: absolute; right: -20px; top: 50%; transform: translateY(-50%); color: var(--text-muted); z-index: 2; }
+.step-arrow .material-symbols-outlined { font-size: 24px; }
+
+.cta-section { padding: 96px 0; }
+.cta-card { position: relative; text-align: center; padding: 72px 48px; border-radius: var(--radius-xl); overflow: hidden; border: 1px solid var(--border-strong); }
+.cta-glow { position: absolute; top: -50%; left: 50%; transform: translateX(-50%); width: 80%; height: 100%; background: radial-gradient(ellipse, var(--primary-glow), transparent 60%); filter: blur(60px); pointer-events: none; }
+.cta-card h2 { position: relative; font-size: 44px; font-weight: 800; color: var(--text-primary); margin-bottom: 16px; letter-spacing: -0.02em; }
+.cta-card > p { position: relative; font-size: 17px; color: var(--text-secondary); max-width: 560px; margin: 0 auto 32px; }
+.cta-btn { position: relative; height: 56px; padding: 0 36px; font-size: 16px; }
+.cta-note { position: relative; font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; margin-top: 20px; }
 
-/* ── Nav ── */
-.home-nav {
-  position: sticky;
-  top: 0;
-  z-index: 100;
-  background: #FFFFFF;
-  border-bottom: 1px solid var(--border);
-}
-
-.nav-inner {
-  max-width: 1200px;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 24px;
-}
-
-.nav-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-decoration: none;
-  color: var(--primary);
-  font-weight: 700;
-  font-size: 24px;
-  letter-spacing: -0.02em;
-}
-
-.brand-text {
-  color: var(--primary);
-}
-
-.nav-links {
-  display: flex;
-  gap: 24px;
-}
-
-.nav-link {
-  color: var(--text-secondary);
-  text-decoration: none;
-  font-size: 16px;
-  font-weight: 500;
-  transition: color 0.2s;
-  background: none;
-  border: none;
-  cursor: pointer;
-  font-family: inherit;
-}
-
-.nav-link:hover {
-  color: var(--primary);
-}
-
-.nav-link--login {
-  color: var(--primary) !important;
-  font-weight: 600;
-}
-
-.member-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  background: linear-gradient(135deg, #d4a574, #c4944a);
-  color: #fff;
-  cursor: default;
-}
-
-.user-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 600;
-  font-size: 16px;
-  color: #fff;
-  cursor: pointer;
-  border: 2px solid transparent;
-  position: relative;
-  transition: border-color 0.2s;
-}
-
-.user-avatar:hover { border-color: var(--primary-dark); }
-
-.user-dropdown {
-  position: absolute;
-  top: 52px;
-  right: 0;
-  width: 220px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
-  z-index: 999;
-}
-
-.dropdown-header { padding: 14px 16px; border-bottom: 1px solid var(--border); }
-.dropdown-name { display: block; font-weight: 600; font-size: 14px; color: var(--text-primary); }
-.dropdown-email { display: block; font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
-
-.dropdown-menu { padding: 8px; }
-
-.dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  font-size: 14px;
-  cursor: pointer;
-  border-radius: 8px;
-  text-decoration: none;
-  font-family: inherit;
-}
-
-.dropdown-item:hover { background: var(--bg-hover); color: var(--primary); }
-
-.dropdown-item--danger:hover { background: #fef2f2; color: #ef4444; }
-
-.dropdown-item .material-symbols-outlined { font-size: 20px; }
-
-.cta-btn {
-  background: var(--primary) !important;
-  border: none !important;
-  border-radius: 8px !important;
-  color: var(--on-primary) !important;
-  font-weight: 600 !important;
-  height: 40px !important;
-  padding: 0 20px !important;
-}
-
-.cta-btn:hover {
-  background: var(--primary-dark) !important;
-}
-
-/* ── Hero ── */
-.hero {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 64px 24px 80px;
-}
-
-.hero-inner {
-  display: flex;
-  align-items: center;
-  gap: 48px;
-}
-
-.hero-content {
-  flex: 1;
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 16px;
-  border-radius: 999px;
-  background: rgba(74, 124, 89, 0.1);
-  border: 1px solid rgba(74, 124, 89, 0.2);
-  margin-bottom: 24px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--primary);
-  letter-spacing: 0.02em;
-}
-
-.hero-title {
-  font-size: 48px;
-  font-weight: 700;
-  color: var(--text-primary);
-  line-height: 1.15;
-  margin-bottom: 16px;
-  letter-spacing: -0.02em;
-}
-
-.hero-desc {
-  font-size: 18px;
-  color: var(--text-secondary);
-  max-width: 560px;
-  line-height: 1.6;
-  margin-bottom: 32px;
-}
-
-.text-primary {
-  color: var(--primary);
-}
-
-.hero-actions {
-  display: flex;
-  gap: 16px;
-  margin-bottom: 48px;
-}
-
-.hero-btn {
-  height: 52px !important;
-  padding: 0 32px !important;
-  font-size: 16px !important;
-  font-weight: 600 !important;
-  border-radius: 10px !important;
-}
-
-.hero-btn--ghost {
-  border: 2px solid var(--primary) !important;
-  color: var(--primary) !important;
-  background: transparent !important;
-}
-
-.hero-btn--ghost:hover {
-  background: rgba(74, 124, 89, 0.05) !important;
-}
-
-.trust-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  font-size: 12px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
-}
-
-.trust-logos {
-  display: flex;
-  gap: 16px;
-  opacity: 0.5;
-}
-
-.trust-logo {
-  font-weight: 700;
-  font-style: italic;
-}
-
-.hero-visual {
-  flex: 1;
-  display: flex;
-  justify-content: center;
-}
-
-.hero-image-wrapper {
-  position: relative;
-}
-
-.hero-image-placeholder {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 32px;
-  box-shadow: var(--shadow-card);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  max-width: 400px;
-}
-
-.hero-img-caption {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-/* ── Features ── */
-.features {
-  background: rgba(255, 255, 255, 0.5);
-  padding: 80px 0;
-}
-
-.features-inner {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 24px;
-}
-
-.section-header {
-  text-align: center;
-  margin-bottom: 48px;
-}
-
-.section-header h2 {
-  font-size: 32px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 8px;
-}
-
-.section-header p {
-  font-size: 16px;
-  color: var(--text-secondary);
-  max-width: 640px;
-  margin: 0 auto;
-}
-
-.feature-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
-}
-
-.feature-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 32px 24px;
-  box-shadow: var(--shadow-card);
-  transition: transform 0.3s ease, background-color 0.2s ease, box-shadow 0.3s ease;
-}
-
-.feature-card:hover {
-  transform: translateY(-2px);
-  background-color: var(--bg-hover);
-  box-shadow: var(--shadow-hover);
-}
-
-.feature-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 16px;
-}
-
-.feature-icon .material-symbols-outlined {
-  font-size: 28px;
-}
-
-.feature-card h3 {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 8px;
-}
-
-.feature-card p {
-  font-size: 14px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-
-/* ── How It Works ── */
-.how-it-works {
-  padding: 80px 24px;
-  max-width: 1200px;
-  margin: 0 auto;
-}
-
-.steps-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 24px;
-  margin-top: 48px;
-}
-
-.step-card {
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.step-number {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-size: 24px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 4px solid var(--bg-base);
-}
-
-.step-card h4 {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.step-card p {
-  font-size: 14px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  max-width: 200px;
-}
-
-/* ── Testimonials ── */
-.testimonials {
-  background: rgba(232, 239, 241, 0.3);
-  padding: 80px 0;
-}
-
-.testimonial-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
-}
-
-.testimonial-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 24px;
-  box-shadow: var(--shadow-card);
-  border-left: 4px solid var(--primary);
-}
-
-.stars {
-  display: flex;
-  gap: 2px;
-  margin-bottom: 12px;
-}
-
-.testimonial-text {
-  font-size: 15px;
-  color: var(--text-primary);
-  line-height: 1.6;
-  font-style: italic;
-  margin-bottom: 16px;
-}
-
-.testimonial-author {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.author-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--primary-light);
-  color: var(--primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 16px;
-}
-
-.author-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.author-role {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-/* ── CTA ── */
-.cta-section {
-  padding: 80px 24px;
-}
-
-.cta-card {
-  max-width: 1200px;
-  margin: 0 auto;
-  background: var(--primary-light);
-  border-radius: 24px;
-  padding: 64px 48px;
-  text-align: center;
-  border: 1px solid rgba(74, 124, 89, 0.1);
-  box-shadow: var(--shadow-card);
-}
-
-.cta-card h2 {
-  font-size: 48px;
-  font-weight: 700;
-  color: var(--primary);
-  margin-bottom: 16px;
-  letter-spacing: -0.02em;
-}
-
-.cta-card p {
-  font-size: 18px;
-  color: var(--text-secondary);
-  max-width: 640px;
-  margin: 0 auto 32px;
-}
-
-.cta-btn-large {
-  height: 56px !important;
-  padding: 0 48px !important;
-  font-size: 18px !important;
-  font-weight: 700 !important;
-  border-radius: 12px !important;
-}
-
-.cta-note {
-  font-size: 12px;
-  color: rgba(74, 124, 89, 0.6);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-top: 16px;
-}
-
-/* ── Responsive ── */
 @media (max-width: 1024px) {
-  .hero-inner {
-    flex-direction: column;
-    text-align: center;
-  }
-  .hero-desc {
-    margin: 0 auto 32px;
-  }
-  .hero-actions {
-    justify-content: center;
-  }
-  .trust-row {
-    justify-content: center;
-  }
-  .feature-grid,
-  .testimonial-grid {
-    grid-template-columns: 1fr;
-    max-width: 480px;
-    margin: 0 auto;
-  }
-  .steps-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .cta-card h2 {
-    font-size: 32px;
-  }
+  .hero-inner { grid-template-columns: 1fr; gap: 48px; }
+  .hero-title { font-size: 44px; }
+  .feature-grid { grid-template-columns: repeat(2, 1fr); }
+  .steps-grid { grid-template-columns: repeat(2, 1fr); }
+  .step-arrow { display: none; }
 }
-
 @media (max-width: 640px) {
-  .nav-inner {
-    padding: 12px 16px;
-  }
-  .nav-links {
-    display: none;
-  }
-  .hero {
-    padding: 40px 16px 48px;
-  }
-  .hero-title {
-    font-size: 32px;
-  }
-  .steps-grid {
-    grid-template-columns: 1fr;
-  }
-  .cta-card {
-    padding: 40px 24px;
-  }
-  .cta-card h2 {
-    font-size: 28px;
-  }
+  .hero { padding: 40px 0; }
+  .hero-title { font-size: 32px; }
+  .hero-actions { flex-direction: column; }
+  .hero-btn { width: 100%; }
+  .stats-grid { grid-template-columns: repeat(2, 1fr); }
+  .feature-grid, .steps-grid { grid-template-columns: 1fr; }
+  .section-header h2 { font-size: 28px; }
+  .cta-card { padding: 48px 24px; }
+  .cta-card h2 { font-size: 28px; }
+  .floating-tag { display: none; }
 }
 </style>

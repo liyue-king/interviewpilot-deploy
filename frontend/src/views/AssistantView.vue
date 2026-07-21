@@ -2,8 +2,8 @@
 import { ref, nextTick, onMounted } from 'vue'
 import { chatWithAssistant, getAssistantHistory, clearAssistantHistory } from '@/api'
 import { ElMessage } from 'element-plus'
-import TopNav from '@/components/layout/TopNav.vue'
-import SiteFooter from '@/components/layout/SiteFooter.vue'
+import AppNav from '@/components/layout/AppNav.vue'
+import AppFooter from '@/components/layout/AppFooter.vue'
 
 const suggestions = [
   '如何准备技术面试？',
@@ -81,7 +81,7 @@ onMounted(() => {
 
 <template>
   <div class="assistant-page">
-    <TopNav />
+    <AppNav />
     <main class="assistant-main">
       <section class="chat-area">
         <div class="chat-header">
@@ -148,7 +148,7 @@ onMounted(() => {
         </div>
       </section>
     </main>
-    <SiteFooter />
+    <AppFooter />
   </div>
 </template>
 

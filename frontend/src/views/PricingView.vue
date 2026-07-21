@@ -1,8 +1,8 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import TopNav from '@/components/layout/TopNav.vue'
-import SiteFooter from '@/components/layout/SiteFooter.vue'
+import AppNav from '@/components/layout/AppNav.vue'
+import AppFooter from '@/components/layout/AppFooter.vue'
 import { CircleCheck, ArrowDown } from '@element-plus/icons-vue'
 import { ElMessage, ElNotification } from 'element-plus'
 import { useUserStore } from '@/stores/user'
@@ -127,7 +127,7 @@ onMounted(async () => {
 
 <template>
   <div class="pricing-page">
-    <TopNav />
+    <AppNav />
     <main class="pricing-main">
       <header class="pricing-hero">
         <h1 class="pricing-title">选择适合您的套餐</h1>
@@ -214,7 +214,7 @@ onMounted(async () => {
         </div>
       </section>
     </main>
-    <SiteFooter />
+    <AppFooter />
   </div>
 </template>
 

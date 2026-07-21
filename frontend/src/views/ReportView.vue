@@ -1,915 +1,504 @@
 <script setup>
-import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { useUserStore } from '@/stores/user'
-import { getReport, getQuestionAnswer } from '@/api'
-import * as echarts from 'echarts'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import TopNav from '@/components/layout/TopNav.vue'
-import SiteFooter from '@/components/layout/SiteFooter.vue'
+import * as echarts from 'echarts'
+import AppNav from '@/components/layout/AppNav.vue'
+import AppFooter from '@/components/layout/AppFooter.vue'
+import { getReport, getQuestionAnswer } from '@/api'
 
-const route = useRoute()
 const router = useRouter()
-const userStore = useUserStore()
-const reportId = ref(parseInt(route.params.id))
-const report = ref(null)
+const route = useRoute()
+const interviewId = computed(() => route.params.id)
+
 const loading = ref(true)
-const loadError = ref(false)
-const barObserver = ref(null)
-const radarChartRef = ref(null)
-const expandedRounds = ref({})
-const answerMap = ref({})
-const loadingAnswer = ref({})
-let chartInstance = null
+const report = ref(null)
+const radarData = ref({ dimensions: [], user_scores: [], avg_scores: [] })
+const dimensions = ref([])
+const weakPoints = ref([])
+const qaList = ref([])
 
-const radarData = computed(() => report.value?.radar_data || null)
+const score = ref(0)
+const summary = ref('')
+const interviewDate = ref('')
+const position = ref('')
+const difficulty = ref('')
+const isMemberOnly = ref(false)
 
-const barConfigs = computed(() => {
-  const rd = radarData.value
-  if (!rd) return []
-  const dims = rd.dimensions || []
-  const scores = rd.user_scores || []
-  return dims.map((label, i) => ({
-    id: `bar-${i}`,
-    width: `${scores[i] || 0}%`,
-    label,
-    desc: label,
-  }))
+const ratingInfo = computed(() => {
+  const s = score.value
+  if (s >= 85) return { label: '优秀', cls: 'rating-excellent' }
+  if (s >= 70) return { label: '良好', cls: 'rating-good' }
+  return { label: '需努力', cls: 'rating-need' }
 })
 
-function loadReport() {
-  getReport(reportId.value)
-    .then((res) => {
-      report.value = res.data
-      nextTick(() => {
-        updateRadarChart()
-        initBarAnimations()
-      })
-    })
-    .catch(() => {
-      loadError.value = true
-    })
-    .finally(() => { loading.value = false })
+const RING_RADIUS = 120
+const CIRCUM = 2 * Math.PI * RING_RADIUS
+const ringOffset = ref(CIRCUM)
+watch(score, (val) => {
+  const ratio = Math.min(100, Math.max(0, val)) / 100
+  ringOffset.value = CIRCUM * (1 - ratio)
+})
+
+const radarEl = ref(null)
+let chartInst = null
+
+function renderRadar() {
+  if (!radarEl.value) return
+  if (!chartInst) { chartInst = echarts.init(radarEl.value) }
+  const dims = radarData.value.dimensions || []
+  const userScores = radarData.value.user_scores || []
+  const avgScores = radarData.value.avg_scores || []
+  const maxVal = Math.max(100, ...userScores, ...avgScores)
+  chartInst.setOption({
+    backgroundColor: 'transparent',
+    tooltip: { trigger: 'item' },
+    legend: { data: ['我的得分', '平均得分'], top: 10, right: 16, textStyle: { color: '#9CA3AF', fontSize: 12 }, itemWidth: 14, itemHeight: 8 },
+    radar: {
+      indicator: dims.map((name) => ({ name, max: maxVal })),
+      center: ['50%', '55%'],
+      radius: '65%',
+      splitNumber: 4,
+      axisName: { color: '#9CA3AF', fontSize: 12 },
+      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } },
+      splitArea: { areaStyle: { color: ['rgba(99,102,241,0.03)', 'rgba(99,102,241,0.06)'] } },
+      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } },
+    },
+    series: [{
+      type: 'radar',
+      data: [
+        { value: userScores, name: '我的得分', lineStyle: { color: '#6366F1', width: 2 }, itemStyle: { color: '#818CF8' }, areaStyle: { color: 'rgba(99,102,241,0.25)' }, symbolSize: 5 },
+        { value: avgScores, name: '平均得分', lineStyle: { color: '#F59E0B', width: 2, type: 'dashed' }, itemStyle: { color: '#F59E0B' }, areaStyle: { opacity: 0 }, symbolSize: 4 },
+      ],
+    }],
+  })
 }
 
-function initBarAnimations() {
-  if (barObserver.value) barObserver.value.disconnect()
-  const observer = new IntersectionObserver((entries) => {
+function onResize() { chartInst && chartInst.resize() }
+
+const dimensionRefs = ref([])
+function setDimensionRef(el, idx) { if (el) dimensionRefs.value[idx] = el }
+let dimensionObserver = null
+function observeDimensions() {
+  if (dimensionObserver) dimensionObserver.disconnect()
+  dimensionObserver = new IntersectionObserver((entries) => {
     entries.forEach((entry) => {
       if (entry.isIntersecting) {
-        const bar = entry.target
-        bar.style.width = bar.dataset.width
+        const el = entry.target
+        const fill = el.querySelector('.dim-fill')
+        if (fill) { fill.style.width = (el.getAttribute('data-score') || 0) + '%' }
+        dimensionObserver.unobserve(el)
       }
     })
   }, { threshold: 0.2 })
-
-  barConfigs.value.forEach((cfg) => {
-    const el = document.getElementById(cfg.id)
-    if (el) {
-      el.style.width = '0%'
-      el.dataset.width = cfg.width
-      observer.observe(el)
-    }
-  })
-  barObserver.value = observer
+  dimensionRefs.value.forEach((el) => el && dimensionObserver.observe(el))
 }
 
-function initRadarChart() {
-  if (!radarChartRef.value) return
-  chartInstance = echarts.init(radarChartRef.value)
-  updateRadarChart()
-  window.addEventListener('resize', () => chartInstance?.resize())
+const expanded = ref({})
+const detailLoading = ref({})
+const detailCache = ref({})
+
+function toggleExpand(idx) {
+  expanded.value[idx] = !expanded.value[idx]
+  if (expanded.value[idx] && !detailCache.value[idx]) { loadDetail(idx) }
 }
 
-function updateRadarChart() {
-  if (!chartInstance) return
-  const rd = radarData.value
-  if (!rd) return
-  const dims = rd.dimensions || []
-  chartInstance.setOption({
-    tooltip: {
-      trigger: 'item',
-      backgroundColor: 'rgba(30,30,30,0.92)',
-      borderColor: 'transparent',
-      textStyle: { color: '#fff', fontSize: 13 },
-      padding: [10, 14],
-    },
-    legend: {
-      bottom: 0,
-      data: ['您的得分', '平台平均'],
-      textStyle: { color: 'var(--text-secondary)', fontSize: 12 },
-      itemWidth: 10,
-      itemHeight: 10,
-      itemGap: 24,
-    },
-    radar: {
-      center: ['50%', '48%'],
-      radius: '62%',
-      indicator: dims.map((name) => ({ name, max: 100 })),
-      shape: 'polygon',
-      splitNumber: 5,
-      axisName: {
-        color: 'var(--text-secondary)',
-        fontSize: 12,
-        borderRadius: 4,
-        padding: [4, 8],
-      },
-      splitLine: {
-        lineStyle: { color: 'rgba(0,0,0,0.08)', width: 1 },
-      },
-      splitArea: {
-        show: true,
-        areaStyle: {
-          color: ['rgba(74,124,89,0.02)', 'rgba(74,124,89,0.04)', 'rgba(74,124,89,0.02)', 'rgba(74,124,89,0.04)', 'rgba(74,124,89,0.01)'],
-        },
-      },
-      axisLine: {
-        lineStyle: { color: 'rgba(0,0,0,0.10)', width: 1.5 },
-      },
-    },
-    series: [
-      {
-        type: 'radar',
-        emphasis: { lineStyle: { width: 3 } },
-        data: [
-          {
-            value: rd.user_scores || [],
-            name: '您的得分',
-            symbol: 'circle',
-            symbolSize: 8,
-            lineStyle: { color: '#4a7c59', width: 2.5, shadowBlur: 8, shadowColor: 'rgba(74,124,89,0.3)' },
-            itemStyle: {
-              color: '#4a7c59',
-              borderColor: '#fff',
-              borderWidth: 2,
-              shadowBlur: 6,
-              shadowColor: 'rgba(74,124,89,0.25)',
-            },
-            areaStyle: {
-              color: new echarts.graphic.RadialGradient(0.5, 0.5, 0.8, [
-                { offset: 0, color: 'rgba(74,124,89,0.22)' },
-                { offset: 1, color: 'rgba(74,124,89,0.04)' },
-              ]),
-            },
-          },
-          {
-            value: rd.avg_scores || [],
-            name: '平台平均',
-            symbol: 'diamond',
-            symbolSize: 7,
-            lineStyle: { color: '#d4a574', width: 2, type: 'dashed', shadowBlur: 4, shadowColor: 'rgba(212,165,116,0.15)' },
-            itemStyle: {
-              color: '#d4a574',
-              borderColor: '#fff',
-              borderWidth: 1.5,
-              shadowBlur: 4,
-              shadowColor: 'rgba(212,165,116,0.12)',
-            },
-            areaStyle: {
-              color: new echarts.graphic.RadialGradient(0.5, 0.5, 0.8, [
-                { offset: 0, color: 'rgba(212,165,116,0.12)' },
-                { offset: 1, color: 'rgba(212,165,116,0.01)' },
-              ]),
-            },
-          },
-        ],
-      },
-    ],
-  })
-}
-
-function markLearned(interviewId, index) {
-  if (report.value?.weak_points?.[index]) {
-    report.value.weak_points[index].learned = true
-  }
-}
-
-async function toggleAnswer(rd, i) {
-  if (expandedRounds.value[i]) {
-    expandedRounds.value[i] = false
-    return
-  }
-  expandedRounds.value[i] = true
-
-  const key = rd.question_id
-  if (!key || answerMap.value[key] !== undefined) return
-  if (rd.reference_answer) {
-    answerMap.value[key || '_direct'] = rd.reference_answer
-    return
-  }
-  loadingAnswer.value[key] = true
+async function loadDetail(idx) {
+  const item = qaList.value[idx]
+  if (!item) return
+  detailLoading.value[idx] = true
   try {
-    const res = await getQuestionAnswer(key)
-    answerMap.value[key] = res.data?.reference_answer || '暂无参考答案'
-  } catch {
-    ElMessage.error('获取答案失败')
+    const qid = item.question_id || item.id
+    const res = await getQuestionAnswer(qid)
+    detailCache.value[idx] = res.data || {}
+  } catch (e) {
+    detailCache.value[idx] = { reference_answer: '加载失败', follow_ups: [], user_answer: item.user_answer || '' }
   } finally {
-    loadingAnswer.value[key] = false
+    detailLoading.value[idx] = false
+  }
+}
+
+function priorityStyle(p) {
+  const key = (p || '').toLowerCase()
+  if (key.includes('高') || key === 'high') return { color: 'var(--danger)', label: '高优先级' }
+  if (key.includes('中') || key === 'medium') return { color: 'var(--warning)', label: '中优先级' }
+  return { color: 'var(--accent)', label: '低优先级' }
+}
+
+function startLearning(wp, idx) {
+  ElMessage.success(`已加入学习计划：${wp.title || wp.knowledge || '知识点'}`)
+}
+
+async function init() {
+  loading.value = true
+  try {
+    const res = await getReport(interviewId.value)
+    const data = res.data || {}
+    report.value = data
+    score.value = data.score ?? data.total_score ?? 0
+    summary.value = data.summary || data.feedback || '本次面试整体表现稳定，建议针对薄弱维度持续训练。'
+    interviewDate.value = data.interview_date || data.date || data.created_at || ''
+    position.value = data.position || data.interview?.position || '未知岗位'
+    difficulty.value = data.difficulty || data.interview?.difficulty || '中级'
+    isMemberOnly.value = !!data.is_member_only
+
+    radarData.value = {
+      dimensions: data.radar_data?.dimensions || data.dimensions || [],
+      user_scores: data.radar_data?.user_scores || data.user_scores || [],
+      avg_scores: data.radar_data?.avg_scores || data.avg_scores || [],
+    }
+
+    dimensions.value = data.abilities || data.dimensions_detail || (radarData.value.dimensions || []).map((name, i) => ({
+      name,
+      score: radarData.value.user_scores?.[i] ?? 0,
+      description: '',
+    }))
+
+    weakPoints.value = data.weak_points || data.weaknesses || []
+    qaList.value = data.questions || data.qa_list || []
+
+    await nextTick()
+    renderRadar()
+    observeDimensions()
+  } catch (e) {
+    ElMessage.error('加载报告失败')
+  } finally {
+    loading.value = false
   }
 }
 
 onMounted(() => {
-  loadReport()
-  initBarAnimations()
-  initRadarChart()
+  init()
+  window.addEventListener('resize', onResize)
 })
-
-onBeforeUnmount(() => {
-  if (barObserver.value) barObserver.value.disconnect()
-  chartInstance?.dispose()
+onUnmounted(() => {
+  window.removeEventListener('resize', onResize)
+  if (chartInst) { chartInst.dispose(); chartInst = null }
+  if (dimensionObserver) dimensionObserver.disconnect()
 })
 </script>
 
 <template>
   <div class="report-page">
-    <TopNav />
-    <main class="report-main">
-      <!-- Loading / Error -->
-      <div v-if="loading" class="report-status">加载中...</div>
-      <div v-else-if="loadError" class="report-status report-error">报告加载失败，请返回重试</div>
+    <AppNav />
 
-      <!-- Header -->
-      <header v-if="report" class="report-header">
-        <h1 class="report-title">面试报告</h1>
-        <div class="report-meta">
-          <span class="meta-tag" v-if="report?.start_time">
-            <span class="material-symbols-outlined" style="font-size:14px;">calendar_today</span>
-            {{ report.start_time.slice(0, 10) }}
+    <div class="container report-container">
+      <header class="report-header fade-in-up">
+        <div class="header-left">
+          <div class="header-badge">
+            <span class="material-symbols-outlined filled" style="font-size: 14px">analytics</span>
+            AI 评估报告
+          </div>
+          <h1 class="report-title">面试报告</h1>
+          <p class="report-subtitle">{{ summary }}</p>
+        </div>
+        <div class="header-tags">
+          <span class="tag" v-if="interviewDate">
+            <span class="material-symbols-outlined">calendar_today</span>
+            {{ interviewDate }}
           </span>
-          <span class="meta-tag" v-if="report?.position">{{ report.position }}</span>
-          <span class="meta-tag" v-if="report?.difficulty">难度：{{ report.difficulty }}</span>
-          <span v-if="userStore.isMember" class="meta-tag member-meta-tag">
-            <span class="material-symbols-outlined" style="font-size:12px;">verified_user</span>
-            会员专享报告
+          <span class="tag">
+            <span class="material-symbols-outlined">work</span>
+            {{ position }}
+          </span>
+          <span class="tag tag-warning">
+            <span class="material-symbols-outlined">trending_up</span>
+            {{ difficulty }}
+          </span>
+          <span class="tag tag-accent" v-if="isMemberOnly">
+            <span class="material-symbols-outlined">workspace_premium</span>
+            会员专享
           </span>
         </div>
       </header>
 
-      <div v-if="report" class="report-grid">
-        <!-- Score Circle -->
-        <section class="score-section">
-          <div class="score-circle-wrapper">
-            <svg class="score-svg" viewBox="0 0 256 256">
-              <circle cx="128" cy="128" r="70" fill="none" stroke="var(--border)" stroke-width="12"></circle>
-              <circle
-                class="score-progress"
-                cx="128" cy="128" r="70"
-                fill="none"
-                stroke="var(--primary)"
-                stroke-linecap="round"
-                stroke-width="12"
-                stroke-dasharray="440"
-                :stroke-dashoffset="440 - (440 * (report?.total_score || 0) / 100)"
-                transform="rotate(-90 128 128)"
-              ></circle>
+      <section class="score-grid">
+        <div class="card score-card">
+          <div class="card-title">
+            <span class="material-symbols-outlined">grade</span>
+            综合评分
+          </div>
+          <div class="ring-wrap">
+            <svg class="ring-svg" width="280" height="280" viewBox="0 0 280 280">
+              <defs>
+                <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#818CF8" />
+                  <stop offset="50%" stop-color="#6366F1" />
+                  <stop offset="100%" stop-color="#EC4899" />
+                </linearGradient>
+              </defs>
+              <circle cx="140" cy="140" :r="RING_RADIUS" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="14" />
+              <circle cx="140" cy="140" :r="RING_RADIUS" fill="none" stroke="url(#grad)" stroke-width="14" stroke-linecap="round" :stroke-dasharray="CIRCUM" :stroke-dashoffset="ringOffset" transform="rotate(-90 140 140)" class="ring-progress" />
             </svg>
-            <div class="score-number">
-              <span class="score-value">{{ report?.total_score ?? '--' }}</span>
-              <span class="score-label">综合评分</span>
+            <div class="ring-center">
+              <div class="ring-score gradient-text">{{ score }}</div>
+              <div class="ring-label">综合评分</div>
+              <div class="rating-badge" :class="ratingInfo.cls">{{ ratingInfo.label }}</div>
             </div>
           </div>
-          <p class="score-summary" v-if="report?.summary">{{ report.summary }}</p>
-          <div class="score-level" v-if="report?.total_score">
-            <span class="level-badge">{{ report.total_score >= 85 ? '优秀' : report.total_score >= 70 ? '良好' : '需努力' }}</span>
+          <p class="score-summary">{{ summary }}</p>
+        </div>
+
+        <div class="card radar-card">
+          <div class="card-title">
+            <span class="material-symbols-outlined">radar</span>
+            能力雷达
           </div>
-        </section>
-
-        <!-- Radar Chart -->
-        <section class="radar-section">
-          <h3 class="section-title">技术胜任力模型</h3>
-          <div ref="radarChartRef" class="radar-chart" id="radar-chart"></div>
-        </section>
-      </div>
-
-      <!-- Dimension Bars -->
-      <section class="dimension-section">
-        <h2 class="section-title">核心能力指标</h2>
-        <div class="dimension-grid">
-          <div v-for="(bar, i) in barConfigs" :key="bar.id" class="dimension-card">
-            <div class="dim-header">
-              <span class="dim-label">{{ bar.label }}</span>
-              <span class="dim-value">{{ bar.width }}</span>
-            </div>
-            <div class="dim-bar-track">
-              <div :id="bar.id" class="dim-bar-fill" :data-width="bar.width" :style="{ transitionDelay: `${i * 0.1}s` }"></div>
-            </div>
-            <p class="dim-desc">{{ bar.desc }}</p>
+          <div ref="radarEl" class="radar-chart"></div>
+          <div class="radar-legend">
+            <span class="legend-item">
+              <span class="legend-line" style="background: #6366F1"></span>
+              我的得分
+            </span>
+            <span class="legend-item">
+              <span class="legend-line dashed" style="background: #F59E0B"></span>
+              平均得分
+            </span>
           </div>
         </div>
       </section>
 
-      <!-- Learning Paths -->
-      <section class="learning-section">
-        <h2 class="section-title">个性化学习路径</h2>
-        <div class="learning-grid">
-          <div v-for="(wp, i) in (report?.weak_points || [])" :key="i" class="learning-card">
-            <div class="learning-header">
-              <span class="priority-tag" :class="`priority-${i + 1}`">
-                优先级: {{ ['高', '中', '低'][i] }}
-              </span>
+      <section class="section-block">
+        <div class="section-head">
+          <h2 class="section-title">
+            <span class="material-symbols-outlined">insights</span>
+            能力维度分析
+          </h2>
+          <p class="section-desc">多维度量化你的技术能力，识别优势与短板</p>
+        </div>
+        <div class="dim-grid">
+          <div v-for="(dim, idx) in dimensions" :key="idx" class="dim-card" :ref="(el) => setDimensionRef(el, idx)" :data-score="dim.score || 0">
+            <div class="dim-head">
+              <span class="dim-name">{{ dim.name }}</span>
+              <span class="dim-score">{{ dim.score }}</span>
             </div>
-            <h4 class="learning-title">{{ wp.knowledge }}</h4>
-            <p class="learning-desc">{{ wp.description }}</p>
-            <div class="learning-footer">
-              <span class="learning-time">
-                <span class="material-symbols-outlined" style="font-size:14px;">schedule</span>
-                预计 {{ ['2', '1.5', '3'][i] }} 小时
-              </span>
-              <el-button size="small" round :disabled="wp.learned" @click="markLearned(reportId, i)">
-                {{ wp.learned ? '已学习' : '开始学习' }}
-              </el-button>
+            <div class="dim-bar">
+              <div class="dim-fill" :style="{ width: '0%' }"></div>
             </div>
+            <p class="dim-desc" v-if="dim.description">{{ dim.description }}</p>
           </div>
         </div>
       </section>
 
-      <!-- Detailed Feedback -->
-      <section class="feedback-section">
-        <div class="feedback-header">
-          <h3 class="section-title">面试亮点与建议</h3>
-          <div class="feedback-actions">
-            <span class="material-symbols-outlined" style="cursor:pointer; font-size:20px; color: var(--text-secondary);">content_copy</span>
-            <span class="material-symbols-outlined" style="cursor:pointer; font-size:20px; color: var(--text-secondary);">share</span>
+      <section class="section-block">
+        <div class="section-head">
+          <h2 class="section-title">
+            <span class="material-symbols-outlined">school</span>
+            薄弱点学习路径
+          </h2>
+          <p class="section-desc">针对识别出的知识盲区，提供个性化学习建议</p>
+        </div>
+        <div class="wp-grid" v-if="weakPoints.length">
+          <div v-for="(wp, idx) in weakPoints" :key="idx" class="wp-card" :style="{ '--wp-color': priorityStyle(wp.priority).color }">
+            <div class="wp-priority">{{ priorityStyle(wp.priority).label }}</div>
+            <h3 class="wp-title">{{ wp.title || wp.knowledge || '知识点' }}</h3>
+            <p class="wp-desc">{{ wp.description || wp.desc || '建议系统学习相关知识，巩固基础。' }}</p>
+            <div class="wp-meta">
+              <span class="wp-time" v-if="wp.estimated_time || wp.time">
+                <span class="material-symbols-outlined" style="font-size: 14px">schedule</span>
+                预计 {{ wp.estimated_time || wp.time }}
+              </span>
+            </div>
+            <button class="btn btn-primary wp-btn" @click="startLearning(wp, idx)">
+              <span class="material-symbols-outlined" style="font-size: 16px">play_arrow</span>
+              开始学习
+            </button>
           </div>
         </div>
-        <div class="feedback-list">
-          <div
-            v-for="(rd, i) in (report?.round_details || [])"
-            :key="i"
-            class="feedback-item"
-            :class="{ 'is-expanded': expandedRounds[i] }"
-            @click="toggleAnswer(rd, i)"
-          >
-            <div class="feedback-avatar">AI</div>
-            <div class="feedback-body">
-              <p class="feedback-round">问题 {{ rd.round }}：{{ rd.question?.slice(0, 30) }}...</p>
-              <p class="feedback-text">{{ rd.feedback }}</p>
+        <div v-else class="empty-state">
+          <span class="material-symbols-outlined">verified</span>
+          <p>暂未识别到明显薄弱点，继续保持！</p>
+        </div>
+      </section>
 
-              <div v-if="expandedRounds[i]" class="answer-detail">
-                <!-- Follow-up sub-questions -->
-                <div v-if="rd.follow_ups?.length" class="followup-section">
-                  <div class="followup-title">
-                    <span class="material-symbols-outlined" style="font-size:16px;">subdirectory_arrow_right</span>
-                    <span>追问记录 ({{ rd.follow_ups.length }})</span>
-                  </div>
-                  <div v-for="(fu, fi) in rd.follow_ups" :key="fi" class="followup-item">
-                    <div class="followup-q">
-                      <span class="followup-label">追问 {{ fu.sort_order || fi + 1 }}</span>
-                      <p>{{ fu.question }}</p>
-                    </div>
-                    <div v-if="fu.answer" class="followup-a">
-                      <span class="followup-label">回答</span>
-                      <p>{{ fu.answer }}</p>
-                    </div>
-                    <div v-if="fu.total_score" class="followup-score">
-                      评分: {{ fu.total_score }}
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Reference Answer -->
-                <div v-if="loadingAnswer[rd.question_id]" class="answer-loading">加载参考答案中...</div>
-                <div v-else-if="answerMap[rd.question_id || '_direct']" class="answer-box">
-                  <div class="answer-box-header">
-                    <span class="material-symbols-outlined" style="font-size:16px;">lightbulb</span>
-                    <span>参考答案</span>
-                  </div>
-                  <p class="answer-content">{{ answerMap[rd.question_id || '_direct'] }}</p>
-                </div>
-
-                <!-- User's Answer -->
-                <div v-if="rd.user_answer" class="answer-box user-answer-box">
-                  <div class="answer-box-header">
-                    <span class="material-symbols-outlined" style="font-size:16px;">person</span>
-                    <span>我的回答</span>
-                  </div>
-                  <p class="answer-content">{{ rd.user_answer }}</p>
+      <section class="section-block">
+        <div class="section-head">
+          <h2 class="section-title">
+            <span class="material-symbols-outlined">forum</span>
+            面试详情回顾
+          </h2>
+          <p class="section-desc">展开查看每道题的反馈、追问与参考答案</p>
+        </div>
+        <div class="qa-list" v-if="qaList.length">
+          <div v-for="(qa, idx) in qaList" :key="idx" class="qa-item" :class="{ expanded: expanded[idx] }">
+            <div class="qa-summary" @click="toggleExpand(idx)">
+              <div class="qa-num">{{ String(idx + 1).padStart(2, '0') }}</div>
+              <div class="qa-info">
+                <div class="qa-question">{{ qa.question || qa.title }}</div>
+                <div class="qa-feedback" v-if="qa.feedback || qa.score != null">
+                  <span v-if="qa.score != null" class="qa-score">得分 {{ qa.score }}</span>
+                  <span class="qa-feedback-text">{{ qa.feedback || '暂无反馈' }}</span>
                 </div>
               </div>
+              <span class="qa-arrow material-symbols-outlined">expand_more</span>
+            </div>
+
+            <div v-if="expanded[idx]" class="qa-detail">
+              <div v-if="detailLoading[idx]" class="detail-loading">
+                <div class="spinner"></div>
+                <span>加载中...</span>
+              </div>
+              <template v-else-if="detailCache[idx]">
+                <div class="detail-block">
+                  <div class="detail-label">
+                    <span class="material-symbols-outlined" style="font-size: 14px">record_voice_over</span>
+                    我的回答
+                  </div>
+                  <div class="detail-content">{{ detailCache[idx].user_answer || qa.user_answer || '（未记录）' }}</div>
+                </div>
+                <div class="detail-block" v-if="detailCache[idx].reference_answer">
+                  <div class="detail-label ref">
+                    <span class="material-symbols-outlined" style="font-size: 14px">lightbulb</span>
+                    参考答案
+                  </div>
+                  <div class="detail-content">{{ detailCache[idx].reference_answer }}</div>
+                </div>
+                <div class="detail-block" v-if="detailCache[idx].follow_ups && detailCache[idx].follow_ups.length">
+                  <div class="detail-label">
+                    <span class="material-symbols-outlined" style="font-size: 14px">forum</span>
+                    追问记录
+                  </div>
+                  <div class="follow-up-list">
+                    <div v-for="(fu, fidx) in detailCache[idx].follow_ups" :key="fidx" class="follow-up-item">
+                      <div class="fu-q">Q: {{ fu.question }}</div>
+                      <div class="fu-a">A: {{ fu.answer || '（未回答）' }}</div>
+                    </div>
+                  </div>
+                </div>
+              </template>
             </div>
           </div>
         </div>
+        <div v-else class="empty-state">
+          <span class="material-symbols-outlined">inbox</span>
+          <p>暂无面试记录</p>
+        </div>
       </section>
-    </main>
-    <SiteFooter />
+
+      <section class="report-actions">
+        <button class="btn btn-ghost" @click="router.push('/history')">
+          <span class="material-symbols-outlined">history</span>
+          查看历史
+        </button>
+        <button class="btn btn-primary" @click="router.push('/interview/config')">
+          <span class="material-symbols-outlined">replay</span>
+          再次模拟
+        </button>
+      </section>
+    </div>
+
+    <AppFooter />
   </div>
 </template>
 
 <style scoped>
-.report-page {
-  background: var(--bg-base);
-  min-height: 100vh;
-  padding-top: 72px;
-}
-
-.report-main {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 32px 24px;
-}
-
-.report-status {
-  text-align: center;
-  padding: 80px 0;
-  font-size: 16px;
-  color: var(--text-secondary);
-}
-.report-error {
-  color: var(--danger);
-}
-
-.report-header {
-  margin-bottom: 32px;
-}
-
-.report-title {
-  font-size: 32px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-bottom: 12px;
-}
-
-.report-meta {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.meta-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--text-secondary);
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 12px;
-}
-.member-meta-tag {
-  color: #c4944a;
-  border-color: rgba(212,165,116,0.3);
-  background: rgba(212,165,116,0.08);
-  font-weight: 600;
-}
-
-/* Grid */
-.report-grid {
-  display: grid;
-  grid-template-columns: 5fr 7fr;
-  gap: 24px;
-  margin-bottom: 32px;
-}
-
-/* Score */
-.score-section {
-  padding: 40px;
-  border-radius: 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
-}
-
-.score-circle-wrapper {
-  position: relative;
-  width: 256px;
-  height: 256px;
-}
-
-.score-svg {
-  width: 100%;
-  height: 100%;
-}
-
-.score-progress {
-  transition: stroke-dashoffset 1.5s cubic-bezier(0.4,0,0.2,1);
-}
-
-.score-number {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-
-.score-value {
-  font-size: 72px;
-  font-weight: 800;
-  color: var(--primary);
-  line-height: 1;
-}
-
-.score-label {
-  font-size: 13px;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  margin-top: 4px;
-}
-
-.score-summary {
-  margin-top: 24px;
-  font-size: 15px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-  max-width: 320px;
-}
-
-.score-tags {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-.tag {
-  background: var(--primary-light);
-  color: var(--primary);
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.score-level {
-  margin-top: 20px;
-}
-
-.level-badge {
-  display: inline-block;
-  padding: 6px 20px;
-  background: var(--primary);
-  color: var(--on-primary);
-  border-radius: 999px;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-/* Radar */
-.radar-section {
-  padding: 24px;
-  border-radius: 16px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
-  display: flex;
-  flex-direction: column;
-}
-
-.section-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 20px;
-}
-
-.radar-chart {
-  flex: 1;
-  height: 360px;
-}
-
-/* Dimensions */
-.dimension-section {
-  margin-bottom: 32px;
-}
-
-.dimension-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-}
-
-.dimension-card {
-  padding: 24px;
-  border-radius: 12px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
-  transition: transform 0.2s ease, background-color 0.2s ease;
-}
-
-.dimension-card:hover {
-  background-color: var(--bg-hover);
-}
-
-.dim-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  margin-bottom: 16px;
-}
-
-.dim-label {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.dim-value {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  color: var(--primary);
-  font-weight: 600;
-}
-
-.dim-bar-track {
-  height: 8px;
-  background: var(--bg-base);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.dim-bar-fill {
-  height: 100%;
-  background: var(--primary);
-  border-radius: 999px;
-  transition: width 1s ease-out;
-}
-
-.dim-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-  font-style: italic;
-  margin-top: 12px;
-}
-
-/* Learning */
-.learning-section {
-  margin-bottom: 32px;
-}
-
-.learning-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-}
-
-.learning-card {
-  padding: 24px;
-  border-radius: 12px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
-  transition: transform 0.2s ease, background-color 0.2s ease;
-  display: flex;
-  flex-direction: column;
-}
-
-.learning-card:hover {
-  background-color: var(--bg-hover);
-}
-
-.learning-header {
-  margin-bottom: 12px;
-}
-
-.priority-tag {
-  font-size: 10px;
-  font-family: var(--font-mono);
-  padding: 3px 10px;
-  border-radius: 4px;
-  font-weight: 600;
-}
-
-.priority-1 { background: var(--danger-light); color: var(--danger); }
-.priority-2 { background: rgba(212,165,116,0.15); color: var(--accent); }
-.priority-3 { background: var(--bg-base); color: var(--text-muted); }
-
-.learning-title {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-bottom: 8px;
-}
-
-.learning-desc {
-  font-size: 14px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-  flex: 1;
-}
-
-.learning-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 16px;
-}
-
-.learning-time {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-/* Feedback */
-.feedback-section {
-  border-radius: 16px;
-  overflow: hidden;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
-}
-
-.feedback-header {
-  padding: 16px 24px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.feedback-actions {
-  display: flex;
-  gap: 12px;
-}
-
-.feedback-list {
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.feedback-item {
-  display: flex;
-  gap: 16px;
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--bg-base);
-  cursor: pointer;
-  transition: background-color 0.2s ease, box-shadow 0.2s ease;
-}
-.feedback-item:hover {
-  background: var(--bg-hover);
-}
-.feedback-item.is-expanded {
-  background: var(--bg-hover);
-}
-
-.feedback-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--primary-light);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--primary);
-  font-weight: 700;
-  font-size: 14px;
-  flex-shrink: 0;
-}
-
-.feedback-body { flex: 1; }
-
-.feedback-round {
-  font-size: 12px;
-  color: var(--primary);
-  text-transform: uppercase;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  margin-bottom: 4px;
-}
-
-.feedback-text {
-  font-size: 15px;
-  color: var(--text-primary);
-  line-height: 1.6;
-}
-
-.answer-loading {
-  margin-top: 12px;
-  font-size: 13px;
-  color: var(--text-muted);
-  font-style: italic;
-}
-
-.answer-box {
-  margin-top: 12px;
-  padding: 14px 16px;
-  border-radius: 8px;
-  background: rgba(74,124,89,0.06);
-  border: 1px solid rgba(74,124,89,0.15);
-}
-
-.answer-box-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--primary);
-  margin-bottom: 8px;
-}
-
-.answer-content {
-  font-size: 14px;
-  color: var(--text-primary);
-  line-height: 1.7;
-  white-space: pre-wrap;
-}
-
-/* Answer Detail (expanded) */
-.answer-detail {
-  margin-top: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-/* Follow-up Section */
-.followup-section {
-  border: 1px solid rgba(212,165,116,0.2);
-  border-radius: 10px;
-  overflow: hidden;
-  background: rgba(212,165,116,0.03);
-}
-
-.followup-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 14px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent);
-  border-bottom: 1px solid rgba(212,165,116,0.12);
-}
-
-.followup-item {
-  padding: 12px 14px;
-  border-bottom: 1px solid rgba(212,165,116,0.08);
-}
-.followup-item:last-child {
-  border-bottom: none;
-}
-
-.followup-q,
-.followup-a {
-  margin-bottom: 8px;
-}
-.followup-q:last-child,
-.followup-a:last-child {
-  margin-bottom: 0;
-}
-
-.followup-label {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--accent);
-  margin-bottom: 4px;
-  background: rgba(212,165,116,0.1);
-  padding: 2px 8px;
-  border-radius: 4px;
-}
-
-.followup-q p,
-.followup-a p {
-  font-size: 14px;
-  color: var(--text-primary);
-  line-height: 1.6;
-  white-space: pre-wrap;
-  margin: 0;
-}
-
-.followup-score {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--primary);
-  margin-top: 4px;
-}
-
-/* User Answer Box */
-.user-answer-box {
-  background: rgba(74,124,89,0.04);
-  border: 1px solid rgba(74,124,89,0.12);
-}
-
-.user-answer-box .answer-box-header {
-  color: var(--text-secondary);
-}
-
-@media (max-width: 1024px) {
-  .report-grid {
-    grid-template-columns: 1fr;
-  }
-  .dimension-grid,
-  .learning-grid {
-    grid-template-columns: 1fr;
-  }
+.report-page { min-height: 100vh; background: var(--bg-base); padding-top: 80px; }
+.report-container { padding-top: 40px; padding-bottom: 64px; }
+
+.report-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; margin-bottom: 40px; flex-wrap: wrap; }
+.header-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--radius-full); background: var(--primary-soft); border: 1px solid var(--border-primary); font-size: 12px; font-weight: 700; color: var(--primary-light); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; }
+.report-title { font-size: 44px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.02em; margin-bottom: 10px; }
+.report-subtitle { font-size: 14px; color: var(--text-secondary); line-height: 1.7; max-width: 560px; }
+.header-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--radius-full); background: var(--bg-elevated); border: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.tag .material-symbols-outlined { font-size: 14px; color: var(--text-muted); }
+.tag-warning { background: rgba(245, 158, 11, 0.12); color: var(--warning); border-color: rgba(245, 158, 11, 0.3); }
+.tag-warning .material-symbols-outlined { color: var(--warning); }
+.tag-accent { background: rgba(16, 185, 129, 0.12); color: var(--accent); border-color: rgba(16, 185, 129, 0.3); }
+.tag-accent .material-symbols-outlined { color: var(--accent); }
+
+.score-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 24px; margin-bottom: 64px; }
+.card { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-xl); padding: 28px; }
+.card-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--text-primary); margin-bottom: 20px; }
+.card-title .material-symbols-outlined { font-size: 18px; color: var(--primary-light); }
+
+.score-card { display: flex; flex-direction: column; align-items: center; }
+.ring-wrap { position: relative; width: 280px; height: 280px; display: flex; align-items: center; justify-content: center; }
+.ring-svg { display: block; }
+.ring-progress { transition: stroke-dashoffset 1.6s cubic-bezier(0.4, 0, 0.2, 1); }
+.ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ring-score { font-size: 72px; font-weight: 800; font-family: var(--font-mono); line-height: 1; letter-spacing: -0.04em; }
+.ring-label { font-size: 13px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; margin-top: 4px; font-weight: 600; }
+.rating-badge { margin-top: 10px; padding: 4px 14px; border-radius: var(--radius-full); font-size: 12px; font-weight: 700; border: 1px solid transparent; }
+.rating-excellent { background: rgba(16, 185, 129, 0.12); color: var(--accent); border-color: rgba(16, 185, 129, 0.3); }
+.rating-good { background: rgba(99, 102, 241, 0.12); color: var(--primary-light); border-color: var(--border-primary); }
+.rating-need { background: rgba(245, 158, 11, 0.12); color: var(--warning); border-color: rgba(245, 158, 11, 0.3); }
+.score-summary { margin-top: 20px; font-size: 13px; line-height: 1.7; color: var(--text-secondary); text-align: center; }
+
+.radar-card { display: flex; flex-direction: column; }
+.radar-chart { flex: 1; width: 100%; min-height: 360px; }
+.radar-legend { display: flex; justify-content: center; gap: 24px; margin-top: 12px; }
+.legend-item { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); font-weight: 600; }
+.legend-line { display: inline-block; width: 24px; height: 3px; border-radius: 2px; }
+.legend-line.dashed { background: repeating-linear-gradient(90deg, #F59E0B 0 6px, transparent 6px 10px) !important; }
+
+.section-block { margin-bottom: 64px; }
+.section-head { margin-bottom: 28px; }
+.section-title { display: flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 700; color: var(--text-primary); margin-bottom: 6px; letter-spacing: -0.01em; }
+.section-title .material-symbols-outlined { font-size: 26px; color: var(--primary-light); }
+.section-desc { font-size: 14px; color: var(--text-secondary); }
+
+.dim-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.dim-card { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 22px; transition: var(--transition); }
+.dim-card:hover { border-color: var(--border-primary); transform: translateY(-2px); box-shadow: var(--shadow-card); }
+.dim-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+.dim-name { font-size: 15px; font-weight: 700; color: var(--text-primary); }
+.dim-score { font-family: var(--font-mono); font-size: 22px; font-weight: 800; color: var(--primary-light); }
+.dim-bar { height: 8px; background: var(--bg-deep); border-radius: var(--radius-full); overflow: hidden; }
+.dim-fill { height: 100%; background: var(--gradient-primary); border-radius: var(--radius-full); transition: width 1.2s cubic-bezier(0.4, 0, 0.2, 1); }
+.dim-desc { margin-top: 12px; font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
+
+.wp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.wp-card { position: relative; background: var(--bg-surface); border: 1px solid var(--border); border-left: 4px solid var(--wp-color); border-radius: var(--radius-lg); padding: 24px; transition: var(--transition); }
+.wp-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-card); }
+.wp-priority { display: inline-block; padding: 3px 10px; border-radius: var(--radius-full); font-size: 11px; font-weight: 700; background: color-mix(in srgb, var(--wp-color) 12%, transparent); color: var(--wp-color); margin-bottom: 12px; letter-spacing: 0.05em; }
+.wp-title { font-size: 17px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px; }
+.wp-desc { font-size: 13px; line-height: 1.6; color: var(--text-secondary); margin-bottom: 14px; }
+.wp-meta { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; font-size: 12px; color: var(--text-muted); }
+.wp-time { display: inline-flex; align-items: center; gap: 4px; }
+.wp-btn { width: 100%; height: 40px; font-size: 13px; }
+
+.empty-state { text-align: center; padding: 48px 20px; background: var(--bg-surface); border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); color: var(--text-muted); }
+.empty-state .material-symbols-outlined { font-size: 40px; margin-bottom: 8px; display: block; }
+.empty-state p { font-size: 14px; }
+
+.qa-list { display: flex; flex-direction: column; gap: 12px; }
+.qa-item { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; transition: var(--transition); }
+.qa-item.expanded { border-color: var(--border-primary); box-shadow: var(--shadow-card); }
+.qa-summary { display: flex; align-items: center; gap: 16px; padding: 18px 20px; cursor: pointer; transition: var(--transition); }
+.qa-summary:hover { background: var(--bg-hover); }
+.qa-num { font-family: var(--font-mono); font-size: 18px; font-weight: 800; background: var(--gradient-text); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; flex-shrink: 0; width: 40px; text-align: center; }
+.qa-info { flex: 1; min-width: 0; }
+.qa-question { font-size: 15px; font-weight: 600; color: var(--text-primary); line-height: 1.5; margin-bottom: 6px; }
+.qa-feedback { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.qa-score { font-family: var(--font-mono); font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: var(--radius-full); background: var(--primary-soft); color: var(--primary-light); flex-shrink: 0; }
+.qa-feedback-text { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+.qa-arrow { color: var(--text-muted); transition: transform 0.3s; flex-shrink: 0; }
+.qa-item.expanded .qa-arrow { transform: rotate(180deg); }
+
+.qa-detail { padding: 0 20px 20px 76px; border-top: 1px solid var(--border); padding-top: 20px; display: flex; flex-direction: column; gap: 18px; }
+.detail-loading { display: flex; align-items: center; gap: 10px; padding: 16px 0; color: var(--text-muted); font-size: 13px; }
+.detail-block { display: flex; flex-direction: column; gap: 8px; }
+.detail-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+.detail-label.ref { color: var(--accent); }
+.detail-content { font-size: 14px; line-height: 1.7; color: var(--text-primary); background: var(--bg-deep); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px 16px; white-space: pre-wrap; word-break: break-word; }
+.follow-up-list { display: flex; flex-direction: column; gap: 10px; }
+.follow-up-item { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; }
+.fu-q, .fu-a { font-size: 13px; line-height: 1.6; }
+.fu-q { color: var(--primary-light); font-weight: 600; margin-bottom: 6px; }
+.fu-a { color: var(--text-secondary); }
+
+.report-actions { display: flex; justify-content: center; gap: 14px; padding: 24px 0 8px; }
+.report-actions .btn { height: 46px; padding: 0 28px; font-size: 14px; }
+
+@media (max-width: 1024px) { .score-grid { grid-template-columns: 1fr; } .dim-grid, .wp-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 640px) {
+  .report-page { padding-top: 70px; }
+  .report-title { font-size: 32px; }
+  .dim-grid, .wp-grid { grid-template-columns: 1fr; }
+  .qa-summary { padding: 14px 16px; gap: 10px; }
+  .qa-detail { padding-left: 56px; padding-right: 16px; }
+  .ring-wrap { width: 240px; height: 240px; }
+  .ring-score { font-size: 56px; }
 }
 </style>

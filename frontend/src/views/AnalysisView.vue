@@ -1,8 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import * as echarts from 'echarts'
-import TopNav from '@/components/layout/TopNav.vue'
-import SiteFooter from '@/components/layout/SiteFooter.vue'
+import AppNav from '@/components/layout/AppNav.vue'
+import AppFooter from '@/components/layout/AppFooter.vue'
 import { getAbilityRadar, getTrend, getWeaknessCloud } from '@/api'
 
 const trendChartRef = ref(null)
@@ -186,7 +186,7 @@ const weaknessSummary = computed(() => weaknessWords.value.slice(0, 6))
 
 <template>
   <div class="analysis-page">
-    <TopNav />
+    <AppNav />
     <main class="analysis-main">
       <header class="page-head">
         <div>
@@ -226,7 +226,7 @@ const weaknessSummary = computed(() => weaknessWords.value.slice(0, 6))
         </article>
       </section>
     </main>
-    <SiteFooter />
+    <AppFooter />
   </div>
 </template>
 

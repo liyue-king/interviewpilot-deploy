@@ -2,8 +2,8 @@
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getInterviewStatus } from '@/api'
-import TopNav from '@/components/layout/TopNav.vue'
-import SiteFooter from '@/components/layout/SiteFooter.vue'
+import AppNav from '@/components/layout/AppNav.vue'
+import AppFooter from '@/components/layout/AppFooter.vue'
 import { CopyDocument, TrendCharts } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -70,7 +70,7 @@ function restartInterview() { router.push('/interview/config') }
 
 <template>
   <div class="complete-page">
-    <TopNav />
+    <AppNav />
     <main class="complete-main">
       <Transition name="scale-in">
         <div v-if="showContent" class="header-section">
@@ -142,7 +142,7 @@ function restartInterview() { router.push('/interview/config') }
         </div>
       </Transition>
     </main>
-    <SiteFooter />
+    <AppFooter />
   </div>
 </template>
 

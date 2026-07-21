@@ -1,8 +1,8 @@
 <script setup>
 import { ref, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import TopNav from '@/components/layout/TopNav.vue'
-import SiteFooter from '@/components/layout/SiteFooter.vue'
+import AppNav from '@/components/layout/AppNav.vue'
+import AppFooter from '@/components/layout/AppFooter.vue'
 import { User, Bell, Microphone, ChatDotRound, Lock } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { changePassword, sendVerifyCode } from '@/api'
@@ -117,7 +117,7 @@ async function submitPwdChange() {
 
 <template>
   <div class="settings-page">
-    <TopNav />
+    <AppNav />
     <main class="settings-main">
       <div class="layout">
         <aside class="sidebar">
@@ -265,7 +265,7 @@ async function submitPwdChange() {
         </section>
       </div>
     </main>
-    <SiteFooter />
+    <AppFooter />
 
     <el-dialog v-model="showPwdDialog" title="修改密码" width="440px" :close-on-click-modal="false">
       <el-form label-position="top" size="large">

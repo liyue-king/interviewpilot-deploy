@@ -6,6 +6,13 @@ export function getUserInfo() { return api.get('/user/info') }
 export function sendVerifyCode(email) { return api.post('/user/send-verify-code', { email }) }
 export function checkUserExists(params) { return api.get('/user/check', { params }) }
 export function changePassword(data) { return api.put('/user/password', data) }
+export function updateProfile(data) { return api.put('/user/profile', data) }
+export function uploadAvatar(file) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return api.post('/user/avatar', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
+}
+export function changePasswordSimple(data) { return api.put('/user/password-simple', data) }
 
 export function getInterviewerProfiles() { return api.get('/interview/profiles') }
 export function startInterview(data) { return api.post('/interview/start', data) }
@@ -40,7 +47,7 @@ export function getSandboxUser() { return api.get('/pay/sandbox-user') }
 
 export function getAdminUsers(params) { return api.get('/admin/users', { params }) }
 export function toggleMember(userId) { return api.put(`/admin/users/${userId}/member`) }
-export function toggleAdmin(userId) { return api.put(`/admin/users/${userId}/admin`)}
+export function toggleAdmin(userId) { return api.put(`/admin/users/${userId}/admin`) }
 
 export function chatWithAssistant(data) { return api.post('/assistant/chat', data) }
 export function getAssistantHistory() { return api.get('/assistant/history') }

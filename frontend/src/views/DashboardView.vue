@@ -1,270 +1,780 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
-import TopNav from '@/components/layout/TopNav.vue'
-import SiteFooter from '@/components/layout/SiteFooter.vue'
+import AppNav from '@/components/layout/AppNav.vue'
+import AppFooter from '@/components/layout/AppFooter.vue'
 import { useUserStore } from '@/stores/user'
-import { getAbilityRadar, getHistoryList } from '@/api'
-import { Calendar, EditPen, Lock } from '@element-plus/icons-vue'
+import { getAbilityRadar, getHistoryList, updateProfile, uploadAvatar, changePasswordSimple } from '@/api'
 
 const router = useRouter()
 const userStore = useUserStore()
-const radarChartRef = ref(null)
-let chartInstance = null
 
-const timeGreeting = computed(() => {
-  const hour = new Date().getHours()
-  if (hour < 12) return '早上好'
-  if (hour < 18) return '下午好'
+const greeting = computed(() => {
+  const h = new Date().getHours()
+  if (h < 12) return '早上好'
+  if (h < 18) return '下午好'
   return '晚上好'
 })
 
-const recentInterviews = ref([])
+const skillCount = ref(0)
 
-onMounted(() => {
-  initRadarChart()
-  fetchRadarData()
-  fetchRecentInterviews()
-})
+const metrics = computed(() => [
+  {
+    key: 'interviewCount',
+    label: '累计面试',
+    value: userStore.interviewCount,
+    icon: 'work_history',
+    color: 'linear-gradient(135deg, #6366F1, #8B5CF6)',
+  },
+  {
+    key: 'avgScore',
+    label: '平均得分',
+    value: userStore.avgScore,
+    icon: 'analytics',
+    color: 'linear-gradient(135deg, #10B981, #34D399)',
+  },
+  {
+    key: 'highestScore',
+    label: '最高得分',
+    value: userStore.highestScore,
+    icon: 'military_tech',
+    color: 'linear-gradient(135deg, #F59E0B, #EF4444)',
+  },
+  {
+    key: 'skills',
+    label: '在练技能',
+    value: skillCount.value,
+    icon: 'target',
+    color: 'linear-gradient(135deg, #3B82F6, #6366F1)',
+  },
+])
 
-onBeforeUnmount(() => {
-  chartInstance?.dispose()
-})
+const radarRef = ref(null)
+let chartInstance = null
 
-function buildRadarOption(dimensions, scores) {
-  return {
-    tooltip: {
-      trigger: 'item',
-      backgroundColor: 'rgba(30,30,30,0.92)',
-      borderColor: 'transparent',
-      textStyle: { color: '#fff', fontSize: 13 },
-      padding: [10, 14],
-    },
+function renderRadar(dimensions, scores) {
+  if (!radarRef.value) return
+  if (!chartInstance) {
+    chartInstance = echarts.init(radarRef.value)
+  }
+  const max = Math.max(100, ...(scores || []).map(s => Number(s) || 0))
+  chartInstance.setOption({
+    tooltip: { trigger: 'item' },
     radar: {
-      center: ['50%', '46%'],
-      radius: '60%',
-      indicator: dimensions.map((name) => ({ name, max: 100 })),
-      splitNumber: 5,
-      shape: 'polygon',
-      axisName: {
-        color: 'var(--text-secondary)',
-        fontSize: 12,
-        borderRadius: 4,
-        padding: [4, 8],
-      },
-      splitLine: { lineStyle: { color: 'rgba(0,0,0,0.06)', width: 1 } },
-      splitArea: {
-        show: true,
-        areaStyle: {
-          color: ['rgba(74,124,89,0.02)', 'rgba(74,124,89,0.04)', 'rgba(74,124,89,0.02)', 'rgba(74,124,89,0.04)', 'rgba(74,124,89,0.01)'],
-        },
-      },
-      axisLine: { lineStyle: { color: 'rgba(0,0,0,0.10)', width: 1.5 } },
+      indicator: (dimensions || []).map(name => ({ name, max: 100 })),
+      radius: '65%',
+      splitNumber: 4,
+      axisName: { color: '#9CA3AF', fontSize: 12 },
+      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } },
+      splitArea: { areaStyle: { color: ['rgba(99,102,241,0.03)', 'rgba(99,102,241,0.06)'] } },
+      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } },
     },
-    series: [
-      {
-        type: 'radar',
-        emphasis: { lineStyle: { width: 3 } },
+    series: [{
+      type: 'radar',
+      data: [{
+        value: scores || [],
+        name: '能力分布',
         symbol: 'circle',
-        symbolSize: 8,
-        lineStyle: { color: '#4a7c59', width: 2.5, shadowBlur: 8, shadowColor: 'rgba(74,124,89,0.3)' },
-        itemStyle: {
-          color: '#4a7c59',
-          borderColor: '#fff',
-          borderWidth: 2,
-          shadowBlur: 6,
-          shadowColor: 'rgba(74,124,89,0.25)',
-        },
+        symbolSize: 6,
+        itemStyle: { color: '#6366F1' },
+        lineStyle: { color: '#6366F1', width: 2 },
         areaStyle: {
-          color: new echarts.graphic.RadialGradient(0.5, 0.5, 0.8, [
-            { offset: 0, color: 'rgba(74,124,89,0.22)' },
-            { offset: 1, color: 'rgba(74,124,89,0.04)' },
+          color: new echarts.graphic.RadialGradient(0.5, 0.5, 1, [
+            { offset: 0, color: 'rgba(129,140,248,0.45)' },
+            { offset: 1, color: 'rgba(99,102,241,0.05)' },
           ]),
         },
-        data: [{ value: scores, name: '当前水平' }],
-      },
-    ],
+      }],
+    }],
+  })
+  chartInstance.resize()
+}
+
+function handleResize() {
+  chartInstance && chartInstance.resize()
+}
+
+const recentList = ref([])
+const listLoading = ref(false)
+
+const difficultyMeta = {
+  easy: { text: '初级', cls: 'easy' },
+  junior: { text: '初级', cls: 'easy' },
+  medium: { text: '中级', cls: 'medium' },
+  mid: { text: '中级', cls: 'medium' },
+  senior: { text: '高级', cls: 'hard' },
+  hard: { text: '高级', cls: 'hard' },
+  high: { text: '高级', cls: 'hard' },
+}
+
+function difficultyOf(d) {
+  const key = String(d || '').toLowerCase()
+  return difficultyMeta[key] || { text: d || '—', cls: 'medium' }
+}
+
+function formatDate(d) {
+  if (!d) return '—'
+  const date = new Date(d)
+  if (isNaN(date.getTime())) return String(d)
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${m}-${day}`
+}
+
+function scoreColor(score) {
+  const n = Number(score)
+  if (isNaN(n)) return 'var(--text-secondary)'
+  if (n >= 85) return 'var(--accent)'
+  if (n >= 70) return 'var(--primary-light)'
+  if (n >= 60) return 'var(--warning)'
+  return 'var(--danger)'
+}
+
+async function loadRadar() {
+  try {
+    const res = await getAbilityRadar()
+    const data = res.data || {}
+    const dims = data.dimensions || []
+    const scores = data.scores || []
+    skillCount.value = dims.length
+    await nextTick()
+    renderRadar(dims, scores)
+  } catch (e) {}
+}
+
+async function loadRecent() {
+  listLoading.value = true
+  try {
+    const res = await getHistoryList({ page: 1, size: 5 })
+    const data = res.data
+    const list = Array.isArray(data) ? data : data?.list || data?.items || data?.records || []
+    recentList.value = list
+  } catch (e) {
+    recentList.value = []
+  } finally {
+    listLoading.value = false
   }
 }
 
-function initRadarChart() {
-  if (!radarChartRef.value) return
-  chartInstance = echarts.init(radarChartRef.value)
-  window.addEventListener('resize', () => chartInstance?.resize())
+function goConfig() { router.push('/interview/config') }
+function goHistory() { router.push('/history') }
+function goProfile() {
+  profileForm.username = userStore.username
+  profileVisible.value = true
+}
+function goPassword() {
+  pwdForm.old_password = ''
+  pwdForm.new_password = ''
+  pwdForm.confirm_password = ''
+  pwdVisible.value = true
+}
+function goReport(id) {
+  if (id) router.push(`/report/${id}`)
 }
 
-function fetchRadarData() {
-  getAbilityRadar()
-    .then((res) => {
-      const data = res.data || {}
-      if (data.dimensions?.length && data.scores?.length) {
-        chartInstance?.setOption(buildRadarOption(data.dimensions, data.scores))
-      }
+const profileVisible = ref(false)
+const profileForm = ref({ username: '' })
+const profileLoading = ref(false)
+const avatarFileRef = ref(null)
+
+function triggerAvatarUpload() {
+  avatarFileRef.value?.click()
+}
+
+async function handleAvatarChange(e) {
+  const file = e.target.files?.[0]
+  if (!file) return
+  if (file.size > 5 * 1024 * 1024) {
+    ElMessage.error('图片大小不能超过 5MB')
+    return
+  }
+  profileLoading.value = true
+  try {
+    const res = await uploadAvatar(file)
+    userStore.patchUser({ avatar: res.data.avatar })
+    ElMessage.success('头像更新成功')
+  } catch {} finally {
+    profileLoading.value = false
+    e.target.value = ''
+  }
+}
+
+async function handleSaveProfile() {
+  if (!profileForm.value.username || profileForm.value.username === userStore.username) {
+    profileVisible.value = false
+    return
+  }
+  profileLoading.value = true
+  try {
+    const res = await updateProfile({ username: profileForm.value.username })
+    userStore.patchUser({ username: res.data.username })
+    ElMessage.success('资料更新成功')
+    profileVisible.value = false
+  } catch {} finally {
+    profileLoading.value = false
+  }
+}
+
+const pwdVisible = ref(false)
+const pwdForm = ref({ old_password: '', new_password: '', confirm_password: '' })
+const pwdLoading = ref(false)
+
+async function handleChangePassword() {
+  const f = pwdForm.value
+  if (!f.old_password || !f.new_password || !f.confirm_password) {
+    ElMessage.warning('请填写完整')
+    return
+  }
+  if (f.new_password !== f.confirm_password) {
+    ElMessage.error('两次输入的新密码不一致')
+    return
+  }
+  pwdLoading.value = true
+  try {
+    await changePasswordSimple({
+      old_password: f.old_password,
+      new_password: f.new_password,
+      confirm_password: f.confirm_password,
     })
-    .catch(() => {})
+    ElMessage.success('密码修改成功')
+    pwdVisible.value = false
+  } catch {} finally {
+    pwdLoading.value = false
+  }
 }
 
-function fetchRecentInterviews() {
-  getHistoryList({ page: 1, size: 5 })
-    .then((res) => {
-      if (res.code === 0 && res.data) {
-        recentInterviews.value = (res.data.items || []).map((item) => ({
-          position: item.position,
-          difficulty: item.difficulty,
-          score: item.total_score,
-          date: item.start_time?.slice(0, 10) || '',
-        }))
-      }
-    })
-    .catch(() => {})
-}
+onMounted(async () => {
+  if (!userStore.username) {
+    await userStore.fetchUserInfo()
+  }
+  await nextTick()
+  loadRadar()
+  loadRecent()
+  window.addEventListener('resize', handleResize)
+})
 
-function startInterview() {
-  router.push('/interview/config')
-}
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+  if (chartInstance) {
+    chartInstance.dispose()
+    chartInstance = null
+  }
+})
 </script>
 
 <template>
   <div class="dashboard-page">
-    <TopNav />
-    <main class="dashboard-main">
-      <section class="hero-band">
-        <div class="hero-copy">
-          <div class="eyebrow">面试训练台</div>
-          <h1>{{ timeGreeting }}，{{ userStore.username || '访客' }}</h1>
-          <p>今天把一次面试练成更稳的版本。下面这些内容会直接反映你的训练状态。</p>
-          <div class="hero-actions">
-            <el-button type="primary" size="large" @click="startInterview">
-              <span class="material-symbols-outlined filled">chat</span>
-              开始面试
-            </el-button>
-            <el-button size="large" plain @click="router.push('/analysis')">查看分析</el-button>
-          </div>
-        </div>
-        <div class="hero-metrics">
-          <div class="metric">
-            <span>累计面试</span>
-            <strong>{{ userStore.interviewCount || 0 }}</strong>
-          </div>
-          <div class="metric">
-            <span>平均得分</span>
-            <strong>{{ userStore.avgScore }}</strong>
-          </div>
-          <div class="metric">
-            <span>最高得分</span>
-            <strong>{{ userStore.highestScore }}</strong>
-          </div>
-          <div class="metric">
-            <span>在练技能</span>
-            <strong>{{ recentInterviews.length || 0 }}</strong>
-          </div>
-        </div>
-      </section>
+    <AppNav />
 
-      <section class="dashboard-grid">
-        <aside class="sidebar-card">
-          <div class="profile-head">
-            <div class="avatar">{{ userStore.username?.charAt(0)?.toUpperCase() || 'U' }}</div>
-            <div>
-              <h2>{{ userStore.username || '未登录用户' }}</h2>
-              <p>{{ userStore.email || '未绑定邮箱' }}</p>
+    <main class="page-main">
+      <div class="container">
+        <section class="hero-section fade-in-up">
+          <div class="hero-left">
+            <div class="hero-greeting">
+              <span class="material-symbols-outlined filled">waving_hand</span>
+              {{ greeting }}，
             </div>
-          </div>
-          <div class="side-actions">
-            <el-button class="side-btn" plain><EditPen /> 编辑资料</el-button>
-            <el-button class="side-btn" plain><Lock /> 修改密码</el-button>
-          </div>
-          <div class="side-stats">
-            <div><span>面试次数</span><strong>{{ userStore.interviewCount || '--' }}</strong></div>
-            <div><span>平均得分</span><strong>{{ userStore.avgScore }}</strong></div>
-            <div><span>最高得分</span><strong>{{ userStore.highestScore }}</strong></div>
-          </div>
-        </aside>
-
-        <section class="main-panels">
-          <div class="chart-card">
-            <div class="panel-head">
-              <h3>能力画像</h3>
-              <span>当前训练水平</span>
+            <h1 class="hero-name gradient-text">{{ userStore.username || '开发者' }}</h1>
+            <p class="hero-sub">欢迎回到 InterviewPilot 控制台，继续保持训练节奏，向 offer 稳步前进。</p>
+            <div class="hero-actions">
+              <button class="btn btn-primary" @click="goConfig">
+                <span class="material-symbols-outlined">play_circle</span>
+                开始面试
+              </button>
+              <button class="btn btn-ghost" @click="goHistory">
+                <span class="material-symbols-outlined">history</span>
+                查看历史
+              </button>
             </div>
-            <div ref="radarChartRef" class="radar-chart"></div>
           </div>
 
-          <div class="activity-card">
-            <div class="panel-head">
-              <h3>最近训练</h3>
-              <router-link to="/history">查看全部</router-link>
+          <div class="hero-right">
+            <div v-for="m in metrics" :key="m.key" class="metric-card">
+              <div class="metric-icon" :style="{ background: m.color }">
+                <span class="material-symbols-outlined filled">{{ m.icon }}</span>
+              </div>
+              <div class="metric-info">
+                <div class="metric-value">{{ m.value }}</div>
+                <div class="metric-label">{{ m.label }}</div>
+              </div>
             </div>
-            <div class="activity-list" v-if="recentInterviews.length">
-              <article v-for="item in recentInterviews" :key="item.position + item.date" class="activity-row">
-                <div class="activity-icon">
-                  <span class="material-symbols-outlined filled">terminal</span>
-                </div>
-                <div class="activity-meta">
-                  <strong>{{ item.position }}</strong>
-                  <span>{{ item.date }} · {{ item.difficulty }}</span>
-                </div>
-                <div class="activity-score">{{ item.score ?? '--' }}</div>
-              </article>
-            </div>
-            <div v-else class="empty-activity">暂无训练记录，去开始一次面试吧</div>
           </div>
         </section>
-      </section>
+
+        <section class="content-grid fade-in-up stagger-2">
+          <aside class="profile-card">
+            <div class="profile-avatar" @click="triggerAvatarUpload" title="点击更换头像">
+              <img v-if="userStore.avatar" :src="userStore.avatar" alt="avatar" />
+              <span v-else>{{ (userStore.username || 'U').charAt(0).toUpperCase() }}</span>
+              <div class="avatar-overlay">
+                <span class="material-symbols-outlined">photo_camera</span>
+              </div>
+            </div>
+            <input ref="avatarFileRef" type="file" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none" @change="handleAvatarChange" />
+            <div class="profile-name">{{ userStore.username || '未登录' }}</div>
+            <div class="profile-email">
+              <span class="material-symbols-outlined">mail</span>
+              {{ userStore.email || '未绑定邮箱' }}
+            </div>
+            <div class="profile-stats">
+              <div class="profile-stat">
+                <div class="ps-value">{{ userStore.interviewCount }}</div>
+                <div class="ps-label">面试次数</div>
+              </div>
+              <div class="profile-divider"></div>
+              <div class="profile-stat">
+                <div class="ps-value">{{ userStore.avgScore }}</div>
+                <div class="ps-label">平均分</div>
+              </div>
+            </div>
+            <div class="profile-actions">
+              <button class="btn btn-ghost profile-btn" @click="goProfile">
+                <span class="material-symbols-outlined">edit</span>
+                编辑资料
+              </button>
+              <button class="btn btn-ghost profile-btn" @click="goPassword">
+                <span class="material-symbols-outlined">lock</span>
+                修改密码
+              </button>
+            </div>
+          </aside>
+
+          <div class="right-panels">
+            <div class="panel-card">
+              <div class="panel-header">
+                <div class="panel-title">
+                  <span class="material-symbols-outlined">radar</span>
+                  能力雷达图
+                </div>
+                <span class="panel-tag">{{ skillCount }} 项维度</span>
+              </div>
+              <div ref="radarRef" class="radar-chart"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-header">
+                <div class="panel-title">
+                  <span class="material-symbols-outlined">history_edu</span>
+                  最近训练
+                </div>
+                <button class="panel-more" @click="goHistory">
+                  查看全部
+                  <span class="material-symbols-outlined">arrow_forward</span>
+                </button>
+              </div>
+              <div class="recent-list" v-loading="listLoading">
+                <div v-if="!listLoading && recentList.length === 0" class="empty-state">
+                  <span class="material-symbols-outlined">inbox</span>
+                  <p>暂无训练记录，开始你的第一次面试吧</p>
+                </div>
+                <div
+                  v-for="(item, idx) in recentList"
+                  :key="idx"
+                  class="recent-item"
+                  @click="goReport(item.id || item.interview_id)"
+                >
+                  <div class="recent-position">
+                    <span class="material-symbols-outlined">badge</span>
+                    {{ item.position || item.role || '未知岗位' }}
+                  </div>
+                  <span class="recent-diff" :class="difficultyOf(item.difficulty).cls">
+                    {{ difficultyOf(item.difficulty).text }}
+                  </span>
+                  <span class="recent-score" :style="{ color: scoreColor(item.score) }">
+                    {{ item.score ?? '--' }}
+                  </span>
+                  <span class="recent-date">{{ formatDate(item.date || item.created_at || item.created_time) }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
     </main>
-    <SiteFooter />
+
+    <AppFooter />
+
+    <el-dialog v-model="profileVisible" title="编辑资料" width="420px" :close-on-click-modal="false">
+      <div class="dialog-avatar-section">
+        <div class="dialog-avatar" @click="triggerAvatarUpload">
+          <img v-if="userStore.avatar" :src="userStore.avatar" alt="avatar" />
+          <span v-else>{{ (userStore.username || 'U').charAt(0).toUpperCase() }}</span>
+          <div class="avatar-overlay">
+            <span class="material-symbols-outlined">photo_camera</span>
+          </div>
+        </div>
+        <p class="dialog-avatar-tip">点击头像更换</p>
+      </div>
+      <el-form label-position="top" class="dialog-form">
+        <el-form-item label="用户名">
+          <el-input v-model="profileForm.username" placeholder="请输入用户名" size="large" />
+        </el-form-item>
+        <el-form-item label="邮箱">
+          <el-input :model-value="userStore.email" disabled size="large" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <button class="btn btn-ghost" @click="profileVisible = false">取消</button>
+        <button class="btn btn-primary" :disabled="profileLoading" @click="handleSaveProfile">
+          {{ profileLoading ? '保存中...' : '保存' }}
+        </button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="pwdVisible" title="修改密码" width="420px" :close-on-click-modal="false">
+      <el-form label-position="top" class="dialog-form">
+        <el-form-item label="旧密码">
+          <el-input v-model="pwdForm.old_password" type="password" show-password placeholder="请输入旧密码" size="large" />
+        </el-form-item>
+        <el-form-item label="新密码">
+          <el-input v-model="pwdForm.new_password" type="password" show-password placeholder="8-20位，含大小写字母和数字" size="large" />
+        </el-form-item>
+        <el-form-item label="确认新密码">
+          <el-input v-model="pwdForm.confirm_password" type="password" show-password placeholder="请再次输入新密码" size="large" @keyup.enter="handleChangePassword" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <button class="btn btn-ghost" @click="pwdVisible = false">取消</button>
+        <button class="btn btn-primary" :disabled="pwdLoading" @click="handleChangePassword">
+          {{ pwdLoading ? '修改中...' : '确认修改' }}
+        </button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <style scoped>
-.dashboard-page { min-height: 100vh; background: var(--bg-base); padding-top: 72px; }
-.dashboard-main { max-width: 1200px; margin: 0 auto; padding: 24px; }
-.hero-band {
-  display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px;
-  padding: 24px; border: 1px solid var(--border); border-radius: 16px;
-  background: linear-gradient(180deg, rgba(74,124,89,0.08), rgba(255,255,255,0.65));
+.dashboard-page {
+  min-height: 100vh;
+  background: var(--bg-base);
+  display: flex;
+  flex-direction: column;
+}
+
+.page-main {
+  flex: 1;
+  padding-top: 72px;
+  padding-bottom: 64px;
+}
+
+.hero-section {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 32px;
+  align-items: center;
+  margin-bottom: 40px;
+}
+
+.hero-left { padding: 8px 0; }
+.hero-greeting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.hero-greeting .material-symbols-outlined {
+  font-size: 22px;
+  color: var(--primary-light);
+}
+.hero-name {
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1.1;
+  margin: 8px 0 14px;
+  letter-spacing: -0.02em;
+}
+.hero-sub {
+  font-size: 15px;
+  color: var(--text-secondary);
+  line-height: 1.7;
+  max-width: 480px;
+  margin-bottom: 28px;
+}
+.hero-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hero-actions .btn {
+  padding: 12px 22px;
+  font-size: 15px;
+}
+
+.hero-right {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+.metric-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  transition: var(--transition);
+}
+.metric-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
   box-shadow: var(--shadow-card);
 }
-.eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--primary); font-weight: 700; }
-.hero-copy h1 { margin-top: 10px; font-size: 34px; color: var(--text-primary); line-height: 1.2; }
-.hero-copy p { margin-top: 10px; color: var(--text-secondary); font-size: 15px; max-width: 52ch; line-height: 1.7; }
-.hero-actions { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
-.hero-actions :deep(.el-button) { border-radius: 10px; }
-.hero-actions .material-symbols-outlined { font-size: 18px; margin-right: 6px; }
-.hero-metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-.metric { padding: 16px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border); }
-.metric span { display: block; font-size: 12px; color: var(--text-secondary); }
-.metric strong { display: block; margin-top: 8px; font-size: 26px; color: var(--text-primary); }
-.dashboard-grid { display: grid; grid-template-columns: 280px 1fr; gap: 20px; margin-top: 20px; }
-.sidebar-card, .chart-card, .activity-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-card); }
-.sidebar-card { padding: 20px; }
-.profile-head { display: flex; gap: 14px; align-items: center; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
-.avatar { width: 72px; height: 72px; border-radius: 18px; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; }
-.profile-head h2 { font-size: 20px; color: var(--text-primary); }
-.profile-head p { margin-top: 4px; color: var(--text-secondary); font-size: 13px; }
-.side-actions { display: grid; gap: 10px; padding: 18px 0; }
-.side-btn { justify-content: flex-start; border-radius: 10px; }
-.side-stats { display: grid; gap: 10px; padding-top: 18px; border-top: 1px solid var(--border); }
-.side-stats div { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 14px; }
-.side-stats strong { color: var(--text-primary); }
-.main-panels { display: grid; gap: 20px; }
-.chart-card, .activity-card { padding: 20px; }
-.panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; }
-.panel-head h3 { font-size: 18px; color: var(--text-primary); }
-.panel-head span, .panel-head a { color: var(--text-secondary); font-size: 13px; text-decoration: none; }
-.radar-chart { height: 360px; }
-.activity-list { display: grid; gap: 10px; }
-.activity-row {
-  display: grid; grid-template-columns: 48px 1fr auto; gap: 14px; align-items: center;
-  padding: 14px 16px; border-radius: 12px; background: var(--bg-base); border: 1px solid var(--border);
+.metric-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  flex-shrink: 0;
 }
-.activity-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--primary-light); color: var(--primary); }
-.activity-meta strong { display: block; color: var(--text-primary); font-size: 15px; }
-.activity-meta span { display: block; margin-top: 4px; color: var(--text-secondary); font-size: 13px; }
-.activity-score { font-size: 24px; font-weight: 700; color: var(--primary); }
-.empty-activity { text-align: center; padding: 40px 0; color: var(--text-muted); font-size: 14px; }
-@media (max-width: 1024px) {
-  .hero-band, .dashboard-grid { grid-template-columns: 1fr; }
+.metric-icon .material-symbols-outlined { font-size: 24px; }
+.metric-info { min-width: 0; }
+.metric-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+  font-family: var(--font-mono);
+}
+.metric-label { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+.content-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.profile-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 32px 24px;
+  text-align: center;
+  transition: var(--transition);
+  position: sticky;
+  top: 88px;
+}
+.profile-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card);
+}
+.profile-avatar {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: var(--gradient-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36px;
+  font-weight: 700;
+  color: #fff;
+  margin: 0 auto 16px;
+  box-shadow: 0 8px 24px var(--primary-glow);
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+  transition: var(--transition);
+}
+.profile-avatar:hover { transform: scale(1.05); }
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.avatar-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s;
+  border-radius: 50%;
+}
+.profile-avatar:hover .avatar-overlay,
+.dialog-avatar:hover .avatar-overlay { opacity: 1; }
+.avatar-overlay .material-symbols-outlined { font-size: 24px; color: #fff; }
+
+.dialog-avatar-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 24px;
+}
+.dialog-avatar {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: var(--gradient-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  font-weight: 700;
+  color: #fff;
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+}
+.dialog-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.dialog-avatar-tip { font-size: 12px; color: var(--text-muted); margin-top: 8px; }
+.dialog-form { margin-top: 8px; }
+:deep(.dialog-form .el-form-item__label) {
+  color: var(--text-secondary) !important;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.profile-name { font-size: 20px; font-weight: 700; color: var(--text-primary); }
+.profile-email {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-top: 6px;
+  word-break: break-all;
+}
+.profile-email .material-symbols-outlined { font-size: 16px; }
+.profile-stats {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  margin: 24px 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.profile-stat { flex: 1; }
+.ps-value { font-size: 22px; font-weight: 700; color: var(--primary-light); font-family: var(--font-mono); }
+.ps-label { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+.profile-divider { width: 1px; height: 32px; background: var(--border); }
+.profile-actions { display: flex; flex-direction: column; gap: 10px; }
+.profile-btn { width: 100%; justify-content: center; }
+
+.right-panels { display: flex; flex-direction: column; gap: 24px; }
+.panel-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  transition: var(--transition);
+}
+.panel-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card);
+}
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.panel-title .material-symbols-outlined { font-size: 20px; color: var(--primary-light); }
+.panel-tag {
+  font-size: 12px;
+  color: var(--primary-light);
+  background: var(--primary-soft);
+  border: 1px solid var(--border-primary);
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+}
+.panel-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: var(--transition);
+}
+.panel-more:hover { color: var(--primary-light); }
+.panel-more .material-symbols-outlined { font-size: 16px; }
+
+.radar-chart { width: 100%; height: 320px; }
+
+.recent-list { display: flex; flex-direction: column; }
+.recent-item {
+  display: grid;
+  grid-template-columns: 1.6fr 0.8fr 0.6fr 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 12px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: var(--transition);
+  border: 1px solid transparent;
+}
+.recent-item:hover { background: var(--bg-hover); border-color: var(--border); }
+.recent-item + .recent-item { border-top: 1px solid var(--border); border-top-left-radius: 0; border-top-right-radius: 0; }
+.recent-item:hover + .recent-item { border-top-color: transparent; }
+.recent-position {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  min-width: 0;
+}
+.recent-position .material-symbols-outlined { font-size: 18px; color: var(--primary-light); }
+.recent-diff {
+  justify-self: start;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+}
+.recent-diff.easy { color: var(--accent); background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.3); }
+.recent-diff.medium { color: var(--primary-light); background: var(--primary-soft); border-color: var(--border-primary); }
+.recent-diff.hard { color: var(--danger); background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.3); }
+.recent-score { font-size: 16px; font-weight: 700; font-family: var(--font-mono); justify-self: center; }
+.recent-date { font-size: 13px; color: var(--text-muted); font-family: var(--font-mono); justify-self: end; text-align: right; }
+
+.empty-state { text-align: center; padding: 40px 16px; color: var(--text-muted); }
+.empty-state .material-symbols-outlined { font-size: 40px; display: block; margin-bottom: 8px; opacity: 0.5; }
+.empty-state p { font-size: 13px; }
+
+@media (max-width: 980px) {
+  .hero-section { grid-template-columns: 1fr; }
+  .content-grid { grid-template-columns: 1fr; }
+  .profile-card { position: static; }
+}
+@media (max-width: 640px) {
+  .hero-name { font-size: 32px; }
+  .hero-right { grid-template-columns: 1fr; }
+  .recent-item { grid-template-columns: 1fr 0.6fr; row-gap: 6px; }
+  .recent-score, .recent-date { justify-self: start; }
 }
 </style>

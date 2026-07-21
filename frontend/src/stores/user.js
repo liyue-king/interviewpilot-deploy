@@ -11,6 +11,12 @@ export const useUserStore = defineStore('user', () => {
   const isLoggedIn = computed(() => !!token.value)
   const username = computed(() => user.value?.username || '')
   const email = computed(() => user.value?.email || '')
+  const avatar = computed(() => {
+    const a = user.value?.avatar
+    if (!a) return ''
+    if (a.startsWith('http')) return a
+    return a
+  })
   const interviewCount = computed(() => user.value?.interview_count || 0)
   const avgScore = computed(() => user.value?.avg_score ?? '--')
   const highestScore = computed(() => user.value?.highest_score ?? '--')
@@ -39,9 +45,14 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
+  function patchUser(partial) {
+    user.value = { ...user.value, ...partial }
+    localStorage.setItem('user', JSON.stringify(user.value))
+  }
+
   return {
-    token, user, isLoggedIn, isAdmin, isMember, username, email,
+    token, user, isLoggedIn, isAdmin, isMember, username, email, avatar,
     interviewCount, avgScore, highestScore,
-    setAuth, clearAuth, fetchUserInfo,
+    setAuth, clearAuth, fetchUserInfo, patchUser,
   }
 })

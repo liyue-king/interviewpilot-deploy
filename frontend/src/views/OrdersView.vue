@@ -3,8 +3,8 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { continuePayment, getPaymentHistory, queryPaymentStatus } from '@/api'
 import { ElMessage } from 'element-plus'
-import TopNav from '@/components/layout/TopNav.vue'
-import SiteFooter from '@/components/layout/SiteFooter.vue'
+import AppNav from '@/components/layout/AppNav.vue'
+import AppFooter from '@/components/layout/AppFooter.vue'
 import { Refresh } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -93,7 +93,7 @@ onMounted(async () => {
 
 <template>
   <div class="orders-page">
-    <TopNav />
+    <AppNav />
     <main class="orders-main">
       <header class="page-head">
         <div>
@@ -168,7 +168,7 @@ onMounted(async () => {
         <span>共 {{ orders.length }} 条订单</span>
       </footer>
     </main>
-    <SiteFooter />
+    <AppFooter />
   </div>
 </template>
 
