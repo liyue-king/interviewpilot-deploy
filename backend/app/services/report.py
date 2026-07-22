@@ -109,6 +109,38 @@ class ReportService:
                         dim_scores[k].append(r.scores[k])
         user_scores = [round(sum(dim_scores[k]) / len(dim_scores[k]), 2) if dim_scores[k] else 0 for k in dim_keys]
 
+        # 计算同岗位所有用户的平均分作为参考线
+        all_rounds = db.query(InterviewRound).join(InterviewSession).filter(
+            InterviewSession.position == session.position,
+            InterviewRound.scores.isnot(None),
+        ).all()
+        all_dim_scores = {k: [] for k in dim_keys}
+        for r in all_rounds:
+            if r.scores:
+                for k in dim_keys:
+                    if k in r.scores:
+                        all_dim_scores[k].append(r.scores[k])
+        avg_defaults = [round(sum(all_dim_scores[k]) / len(all_dim_scores[k]), 1) if all_dim_scores[k] else 70 for k in dim_keys]
+
+        overall = float(session.total_score) if session.total_score else 0
+        if overall >= 85:
+            summary_text = f"本次面试总分 {overall:.1f} 分，表现优秀，技术基础扎实，表达清晰。"
+        elif overall >= 70:
+            summary_text = f"本次面试总分 {overall:.1f} 分，整体表现良好，部分知识点仍有提升空间。"
+        else:
+            summary_text = f"本次面试总分 {overall:.1f} 分，建议针对薄弱点加强练习。"
+
+        dim_descs = [
+            "对技术原理的掌握准确度与深度",
+            "回答是否全面覆盖问题要点",
+            "逻辑清晰、结构合理、表达流畅",
+            "结合实际项目经验的拓展能力",
+        ]
+        abilities_data = [
+            {"name": dim_labels[i], "score": user_scores[i], "description": dim_descs[i]}
+            for i in range(4)
+        ]
+
         return {
             "interview_id": session.id,
             "position": session.position,
@@ -116,13 +148,14 @@ class ReportService:
             "start_time": session.start_time.isoformat() if session.start_time else None,
             "end_time": session.end_time.isoformat() if session.end_time else None,
             "duration_minutes": 25,
-            "total_score": float(session.total_score) if session.total_score else 0,
-            "summary": "面试报告",
+            "total_score": overall,
+            "summary": summary_text,
             "radar_data": {
                 "dimensions": dim_labels,
                 "user_scores": user_scores,
-                "avg_scores": [],
+                "avg_scores": avg_defaults,
             },
+            "abilities": abilities_data,
             "round_details": round_details,
             "weak_points": [],
             "share_url": f"/report/{session.id}",

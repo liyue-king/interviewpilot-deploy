@@ -87,7 +87,7 @@ function handleSubmit() {
 
           <div class="form-row">
             <el-checkbox>记住我</el-checkbox>
-            <a href="#" class="forgot-link">忘记密码？</a>
+            <router-link to="/forgot-password" class="forgot-link">忘记密码？</router-link>
           </div>
 
           <button class="btn btn-primary auth-submit" :disabled="loading" @click="handleSubmit">

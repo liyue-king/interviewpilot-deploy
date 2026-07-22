@@ -16,6 +16,7 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8001',
         changeOrigin: true,
+        ws: true, // 简历面试 WebSocket 长连接
       },
     },
   },

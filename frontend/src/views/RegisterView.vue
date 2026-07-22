@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { register, sendVerifyCode } from '@/api'
+import { register, sendVerifyCode, checkUserExists } from '@/api'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
 import AppNav from '@/components/layout/AppNav.vue'
@@ -56,15 +56,25 @@ const rules = {
   verify_code: [{ required: true, message: '请输入验证码', trigger: 'blur' }],
 }
 
-function sendCode() {
+async function sendCode() {
   if (!form.value.email) {
     ElMessage.warning('请先输入邮箱')
     return
   }
+  // 发码前预检邮箱是否已注册，避免浪费验证码
+  try {
+    const ck = await checkUserExists({ email: form.value.email })
+    if (ck.code === 409) {
+      ElMessage.warning(ck.message || '该邮箱已被注册，可直接登录')
+      return
+    }
+  } catch (e) {
+    return  // 网络错误不继续
+  }
   codeLoading.value = true
   sendVerifyCode(form.value.email)
     .then(() => {
-      ElMessage.success('验证码已发送')
+      ElMessage.success('验证码已发送，5分钟内有效')
       countdown.value = 60
       const timer = setInterval(() => {
         countdown.value--

@@ -4,6 +4,8 @@ export function register(data) { return api.post('/user/register', data) }
 export function login(data) { return api.post('/user/login', data) }
 export function getUserInfo() { return api.get('/user/info') }
 export function sendVerifyCode(email) { return api.post('/user/send-verify-code', { email }) }
+export function sendForgotPasswordCode(email) { return api.post('/user/forgot-password/send-code', { email }) }
+export function resetPasswordByCode(data) { return api.post('/user/forgot-password/reset', data) }
 export function checkUserExists(params) { return api.get('/user/check', { params }) }
 export function changePassword(data) { return api.put('/user/password', data) }
 export function updateProfile(data) { return api.put('/user/profile', data) }
@@ -26,6 +28,24 @@ export function transcribeAudio(audioBlob) {
   return api.post('/interview/transcribe', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
 }
 export function synthesizeSpeech(text) { return api.post('/interview/synthesize', { text }) }
+
+// ── 简历面试模块 ──
+export function uploadResume(file, difficulty) {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('difficulty', difficulty)
+  return api.post('/resume/upload', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000, // LLM 提取题目耗时较长
+  })
+}
+export function getResumeList() { return api.get('/resume/list') }
+export function startResumeInterview(resumeId) { return api.post('/resume/interview/start', { resume_id: resumeId }) }
+export function getResumeWsUrl(sessionId) {
+  const token = localStorage.getItem('token')
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+  return `${proto}://${location.host}/api/v1/resume/ws/${sessionId}?token=${encodeURIComponent(token || '')}`
+}
 
 export function getReport(interviewId) { return api.get(`/report/${interviewId}`) }
 export function getHistoryList(params) { return api.get('/report/history', { params }) }

@@ -19,6 +19,12 @@ const routes = [
     meta: { guest: true },
   },
   {
+    path: '/forgot-password',
+    name: 'ForgotPassword',
+    component: () => import('@/views/ForgotPasswordView.vue'),
+    meta: { guest: true },
+  },
+  {
     path: '/dashboard',
     name: 'Dashboard',
     component: () => import('@/views/DashboardView.vue'),
@@ -40,6 +46,18 @@ const routes = [
     path: '/interview/complete',
     name: 'InterviewComplete',
     component: () => import('@/views/interview/CompleteView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/resume/upload',
+    name: 'ResumeUpload',
+    component: () => import('@/views/resume/UploadView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/resume/interview/:id',
+    name: 'ResumeInterview',
+    component: () => import('@/views/resume/InterviewView.vue'),
     meta: { requiresAuth: true },
   },
   {
@@ -103,6 +121,8 @@ router.beforeEach((to, _from, next) => {
   if (to.meta.requiresAuth && !token) {
     next('/login')
   } else if (to.meta.guest && token && (to.path === '/login' || to.path === '/register')) {
+    next('/dashboard')
+  } else if (to.path === '/' && token) {
     next('/dashboard')
   } else {
     next()

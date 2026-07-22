@@ -106,15 +106,13 @@ function toggleExpand(idx) {
 async function loadDetail(idx) {
   const item = qaList.value[idx]
   if (!item) return
-  detailLoading.value[idx] = true
-  try {
-    const qid = item.question_id || item.id
-    const res = await getQuestionAnswer(qid)
-    detailCache.value[idx] = res.data || {}
-  } catch (e) {
-    detailCache.value[idx] = { reference_answer: '加载失败', follow_ups: [], user_answer: item.user_answer || '' }
-  } finally {
-    detailLoading.value[idx] = false
+  // 报告数据已内嵌 reference_answer / user_answer / follow_ups，直接使用
+  detailCache.value[idx] = {
+    reference_answer: item.reference_answer || '',
+    user_answer: item.user_answer || '',
+    follow_ups: item.follow_ups || [],
+    scores: item.scores || {},
+    feedback: item.feedback || '',
   }
 }
 
@@ -155,7 +153,7 @@ async function init() {
     }))
 
     weakPoints.value = data.weak_points || data.weaknesses || []
-    qaList.value = data.questions || data.qa_list || []
+    qaList.value = data.round_details || data.questions || data.qa_list || []
 
     await nextTick()
     renderRadar()

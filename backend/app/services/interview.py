@@ -15,6 +15,7 @@ from app.models.user import User
 from app.core.config import settings
 import app.services.deepseek as deepseek_mod
 import app.services.dify as dify_mod
+import app.services.langchain_interview as langchain_mod
 
 
 class InterviewService:
@@ -23,6 +24,26 @@ class InterviewService:
         """获取下一道题目：优先使用Dify动态出题，失败则从数据库获取"""
         profile = db.query(InterviewerProfile).filter(InterviewerProfile.id == session.interviewer_type).first()
         style = profile.style_tag if profile else "严谨务实"
+
+        # 优先走 LangChain 出题（USE_LANGCHAIN=True）
+        if settings.USE_LANGCHAIN:
+            try:
+                lc = langchain_mod.get_langchain_interview_service()
+                result = await lc.generate_question(
+                    position=session.position,
+                    difficulty=session.difficulty,
+                    style=style,
+                    round_number=round_count + 1,
+                )
+                if result.get("question"):
+                    return {
+                        "stem": result["question"],
+                        "category": result.get("category", session.position),
+                        "reference_answer": result.get("reference_answer", ""),
+                        "source": "langchain",
+                    }
+            except Exception:
+                pass
 
         # 尝试Dify出题
         if dify_mod.dify_client and settings.DIFY_INTERVIEW_API_KEY:
@@ -236,7 +257,7 @@ class InterviewService:
         ).all()
         round_number = len(all_rounds_before)
 
-        # ── 使用 Dify 评分工作流 ──
+        # ── 评分：优先 LangChain，其次 Dify，最后 DeepSeek 兜底 ──
         scores = {}
         total_score = 0.0
         feedback = ""
@@ -244,8 +265,44 @@ class InterviewService:
         follow_up_question = None
         is_complete = True
 
+        scored = False
+
+        # LangChain 评分（USE_LANGCHAIN=True 时）
+        if not scored and settings.USE_LANGCHAIN:
+            try:
+                lc = langchain_mod.get_langchain_interview_service()
+                lc_result = await lc.score_answer(
+                    question=pending_follow_up.question if pending_follow_up else current_round.question_stem,
+                    reference_answer=reference_answer,
+                    user_answer=pending_follow_up.answer if pending_follow_up else (current_round.user_answer or user_answer),
+                    round_number=round_number,
+                    total_rounds=10,
+                    follow_up_count=pending_follow_up.sort_order if pending_follow_up else 0,
+                    position=session.position,
+                )
+                if lc_result["next_action"] == 0 and lc_result["follow_up_question"]:
+                    follow_up_question = lc_result["follow_up_question"]
+                    is_complete = False
+                    if lc_result["scores"]:
+                        scores = lc_result["scores"]
+                        total_score = lc_result["total_score"]
+                        feedback = lc_result["feedback"]
+                    else:
+                        scores = {"technical": 60, "completeness": 60, "expression": 60, "practical": 60}
+                        total_score = 60.0
+                    weak_points = ["回答不够深入，需要补充说明"]
+                else:
+                    scores = lc_result["scores"]
+                    total_score = lc_result["total_score"]
+                    feedback = lc_result["feedback"]
+                    is_complete = True
+                scored = True
+            except Exception:
+                pass
+
+        # Dify 评分（兜底）
         dify_used = False
-        if dify_mod.dify_client and settings.DIFY_SCORING_API_KEY:
+        if not scored and dify_mod.dify_client and settings.DIFY_SCORING_API_KEY:
             try:
                 dify_result = await dify_mod.dify_client.score_answer(
                     api_key=settings.DIFY_SCORING_API_KEY,
@@ -257,6 +314,7 @@ class InterviewService:
                     follow_up_count=pending_follow_up.sort_order if pending_follow_up else 0,
                 )
                 dify_used = True
+                scored = True
 
                 if dify_result["next_action"] == 0 and dify_result["follow_up_question"]:
                     # Dify 判定需要追问
@@ -279,7 +337,7 @@ class InterviewService:
             except Exception:
                 pass  # Dify 失败则回退到 DeepSeek
 
-        if not dify_used and deepseek_mod.get_deepseek_service():
+        if not scored and deepseek_mod.get_deepseek_service():
             # 回退：使用 DeepSeek 评分
             try:
                 ai_result = await deepseek_mod.get_deepseek_service().score_answer(
@@ -291,7 +349,7 @@ class InterviewService:
                 ai_result = {"scores": {"technical": 70, "completeness": 70, "expression": 70, "practical": 70}, "total_score": 70.0, "feedback": "评分服务暂不可用", "weak_points": []}
             scores = ai_result["scores"]
             total_score = ai_result["total_score"]
-            is_complete = len(user_answer) > 30
+            is_complete = len(user_answer or "") > 30
             follow_up_question = None
             if not is_complete and (current_round.follow_up_level or 0) < 2:
                 follow_up_question = "你的回答可以更完整一些，能否补充说明？"
@@ -463,6 +521,47 @@ class InterviewService:
             for wp in unique_weak_points
         ]
 
+        # 动态生成摘要
+        overall = float(session.total_score) if session.total_score else 0
+        if overall >= 85:
+            summary_text = f"本次面试总分 {overall:.1f} 分，表现优秀，技术基础扎实，表达清晰，建议继续保持。"
+        elif overall >= 70:
+            summary_text = f"本次面试总分 {overall:.1f} 分，整体表现良好，但在部分知识点上仍有提升空间。"
+        else:
+            summary_text = f"本次面试总分 {overall:.1f} 分，建议针对薄弱点加强练习，重点关注下方标记的知识领域。"
+
+        dim_names = ["技术正确性", "回答完整性", "逻辑表达", "实战扩展"]
+        dim_descs = [
+            "对技术原理的掌握准确度与深度",
+            "回答是否全面覆盖问题要点",
+            "逻辑清晰、结构合理、表达流畅",
+            "结合实际项目经验的拓展能力",
+        ]
+        user_score_list = [
+            avg_scores["technical"],
+            avg_scores["completeness"],
+            avg_scores["expression"],
+            avg_scores["practical"],
+        ]
+        abilities_data = [
+            {"name": dim_names[i], "score": user_score_list[i], "description": dim_descs[i]}
+            for i in range(4)
+        ]
+
+        # 计算同岗位参考均值作为基准线
+        ref_dim_scores = {k: [] for k in dimension_scores}
+        all_position_rounds = db.query(InterviewRound).join(InterviewSession).filter(
+            InterviewSession.position == session.position,
+            InterviewSession.id != session.id,
+            InterviewRound.scores.isnot(None),
+        ).all()
+        for ar in all_position_rounds:
+            if ar.scores:
+                for k in ref_dim_scores:
+                    if k in ar.scores:
+                        ref_dim_scores[k].append(ar.scores[k])
+        ref_scores = [round(sum(ref_dim_scores[k]) / len(ref_dim_scores[k]), 1) if ref_dim_scores[k] else 70 for k in dimension_scores]
+
         report = {
             "interview_id": session.id,
             "position": session.position,
@@ -470,18 +569,14 @@ class InterviewService:
             "start_time": session.start_time.isoformat() if session.start_time else None,
             "end_time": session.end_time.isoformat() if session.end_time else None,
             "duration_minutes": 25,
-            "total_score": float(session.total_score) if session.total_score else 0,
-            "summary": "整体表现良好，技术基础扎实，但在实战经验方面仍有提升空间。",
+            "total_score": overall,
+            "summary": summary_text,
             "radar_data": {
-                "dimensions": ["技术正确性", "回答完整性", "逻辑表达", "实战扩展"],
-                "user_scores": [
-                    avg_scores["technical"],
-                    avg_scores["completeness"],
-                    avg_scores["expression"],
-                    avg_scores["practical"],
-                ],
-                "avg_scores": [72, 68, 70, 65],
+                "dimensions": dim_names,
+                "user_scores": user_score_list,
+                "avg_scores": ref_scores,
             },
+            "abilities": abilities_data,
             "round_details": round_details,
             "weak_points": weak_points_data,
             "share_url": f"/report/{session.id}",

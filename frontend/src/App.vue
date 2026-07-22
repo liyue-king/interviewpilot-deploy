@@ -1,5 +1,5 @@
 <script setup>
-// App shell — Neo-Professional 深色背景
+import FloatingAssistant from '@/components/assistant/FloatingAssistant.vue'
 </script>
 
 <template>
@@ -9,8 +9,11 @@
         <component :is="Component" />
       </transition>
     </router-view>
+    <!-- 全局悬浮 AI 助手 -->
+    <FloatingAssistant />
   </div>
 </template>
+
 
 <style scoped>
 .app-root {
@@ -33,7 +36,9 @@
   z-index: 0;
 }
 
-.app-root > :deep(*) {
+.app-root > :deep(main),
+.app-root > :deep(section),
+.app-root > :deep(header) {
   position: relative;
   z-index: 1;
 }

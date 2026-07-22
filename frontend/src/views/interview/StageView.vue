@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import {
@@ -299,12 +299,23 @@ async function init() {
   }
 }
 
-onMounted(init)
+onBeforeRouteLeave((_to, _from, next) => {
+  if (answeredCount.value >= totalQuestions.value) { next(); return }
+  const leave = window.confirm('面试仍在进行中，离开将丢失当前进度。确定离开吗？')
+  next(leave)
+})
+
+const beforeUnloadHandler = (e) => {
+  if (answeredCount.value < totalQuestions.value) { e.preventDefault(); e.returnValue = '' }
+}
+
+onMounted(() => { init(); window.addEventListener('beforeunload', beforeUnloadHandler) })
 onUnmounted(() => {
   stopTimer()
   if (typeTimer) clearTimeout(typeTimer)
   if (recorder && recorder.state !== 'inactive') recorder.stop()
   if (audioEl) audioEl.pause()
+  window.removeEventListener('beforeunload', beforeUnloadHandler)
 })
 </script>
 

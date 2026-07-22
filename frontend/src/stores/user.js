@@ -18,8 +18,8 @@ export const useUserStore = defineStore('user', () => {
     return a
   })
   const interviewCount = computed(() => user.value?.interview_count || 0)
-  const avgScore = computed(() => user.value?.avg_score ?? '--')
-  const highestScore = computed(() => user.value?.highest_score ?? '--')
+  const avgScore = computed(() => Number(user.value?.avg_score) || 0)
+  const highestScore = computed(() => Number(user.value?.highest_score) || 0)
 
   function setAuth(newToken, newUser) {
     token.value = newToken

@@ -42,7 +42,13 @@ api.interceptors.response.use(
       router.push('/login')
       ElMessage.error('登录已过期，请重新登录')
     } else {
-      ElMessage.error(error.message || '网络异常，请稍后重试')
+      // 优先透传服务端返回的 detail / message，而非 axios 原始 "Request failed with status code XXX"
+      const serverMsg =
+        error.response?.data?.detail ||
+        error.response?.data?.message ||
+        error.message ||
+        '网络异常，请稍后重试'
+      ElMessage.error(serverMsg)
     }
     return Promise.reject(error)
   }

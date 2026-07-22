@@ -46,6 +46,44 @@ class Settings:
     DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")
     DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
 
+    # ── LLM 抽象层（LangChain 驱动，替代 Dify 工作流） ──
+    LLM_PROVIDER = os.getenv("LLM_PROVIDER", "deepseek")  # deepseek / openai / ollama
+    USE_LANGCHAIN = os.getenv("USE_LANGCHAIN", "False") == "True"  # 总开关：出题/评分走 LangChain
+
+    # OpenAI（备用 provider）
+    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+    OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
+
+    # Qwen3.7（阿里通义千问，DeepSeek 不可用时自动回退）
+    QWEN_API_KEY = os.getenv("qwen_API_KEY", "")  # 兼容 .env 中小写 qwen
+    QWEN_BASE_URL = os.getenv("QWEN_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
+    QWEN_MODEL = os.getenv("QWEN_MODEL", "qwen-plus")
+
+    # ── 语音服务（替换科大讯飞） ──
+    TTS_PROVIDER = os.getenv("TTS_PROVIDER", "edge")  # edge / cosyvoice / volcengine
+    STT_PROVIDER = os.getenv("STT_PROVIDER", "whisper")  # whisper / funasr / iflytek
+    EDGE_TTS_VOICE = os.getenv("EDGE_TTS_VOICE", "zh-CN-XiaoxiaoNeural")
+    COSYVOICE_BASE_URL = os.getenv("COSYVOICE_BASE_URL", "http://localhost:8001")
+    VOLCENGINE_TTS_APP_ID = os.getenv("VOLCENGINE_TTS_APP_ID", "")
+    VOLCENGINE_TTS_TOKEN = os.getenv("VOLCENGINE_TTS_TOKEN", "")
+    VOLCENGINE_TTS_CLUSTER = os.getenv("VOLCENGINE_TTS_CLUSTER", "")
+
+    # ── 简历面试模块 ──
+    RESUME_QUESTION_COUNT = int(os.getenv("RESUME_QUESTION_COUNT", "8"))  # 每份简历提取题目数
+    INTERVIEW_PASS_SCORE = float(os.getenv("INTERVIEW_PASS_SCORE", "70"))  # >= 合格，进入下一题
+    INTERVIEW_FAIL_SCORE = float(os.getenv("INTERVIEW_FAIL_SCORE", "45"))  # < 答不上来，直接下一题(不追问)
+    INTERVIEW_MAX_FOLLOWUP = int(os.getenv("INTERVIEW_MAX_FOLLOWUP", "2"))  # 每题最多追问次数
+    INTERVIEW_SKIP_SCORE = float(os.getenv("INTERVIEW_SKIP_SCORE", "30"))  # 主动跳过题的计分
+
+    # ── MinerU 文档解析（替代 pypdf，专业 PDF 识别） ──
+    MINERU_API_KEY = os.getenv("MINERU_API_KEY", "")
+    MINERU_BASE_URL = os.getenv("MINERU_BASE_URL", "https://mineru.net/api/v4/extract/task")
+
+    # ── Elasticsearch（简历分片存储与检索） ──
+    ES_HOST = os.getenv("ES_HOST", "http://192.168.138.134:9200")
+    ES_INDEX = os.getenv("ES_INDEX", "resume_chunks")
+
     # Dify AI工作流配置
     DIFY_BASE_URL = os.getenv("DIFY_BASE_URL", "https://api.dify.ai/v1")
     DIFY_INTERVIEW_API_KEY = os.getenv("DIFY_INTERVIEW_API_KEY", "")

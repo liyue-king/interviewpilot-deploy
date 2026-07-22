@@ -83,10 +83,6 @@ function logout() {
                 <span class="material-symbols-outlined">analytics</span>
                 数据分析
               </button>
-              <button class="dropdown-item" @click="go('/assistant')">
-                <span class="material-symbols-outlined">smart_toy</span>
-                AI助手
-              </button>
               <button class="dropdown-item" @click="go('/orders')">
                 <span class="material-symbols-outlined">receipt_long</span>
                 我的订单

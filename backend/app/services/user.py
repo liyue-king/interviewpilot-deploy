@@ -83,3 +83,37 @@ class UserService:
                 detail="用户不存在",
             )
         return user
+
+    @staticmethod
+    def update_profile(db: Session, user_id: int, username: str) -> User:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用户不存在")
+        # 检查用户名是否已被他人占用
+        existing = db.query(User).filter(User.username == username, User.id != user_id).first()
+        if existing:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="用户名已存在")
+        user.username = username
+        db.commit()
+        db.refresh(user)
+        return user
+
+    @staticmethod
+    def update_avatar(db: Session, user_id: int, avatar_url: str) -> User:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用户不存在")
+        user.avatar = avatar_url
+        db.commit()
+        db.refresh(user)
+        return user
+
+    @staticmethod
+    def change_password_simple(db: Session, user_id: int, old_password: str, new_password: str):
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用户不存在")
+        if not verify_password(old_password, user.password_hash):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="旧密码错误")
+        user.password_hash = hash_password(new_password)
+        db.commit()

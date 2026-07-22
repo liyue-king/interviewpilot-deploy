@@ -1,14 +1,17 @@
+import os
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from app.core.database import engine, Base
 from app.core.config import settings
-from app.api import user, interview, report, stats, payment, admin, assistant
+from app.api import user, interview, report, stats, payment, admin, assistant, resume
 
 # 导入模型以确保表被创建
 from app.models import user as user_model
 from app.models import interview as interview_model
 from app.models import order as order_model  # 确保 Order 表被创建
+from app.models import resume as resume_model  # 确保 Resume 表被创建
 
 # 创建数据库表
 Base.metadata.create_all(bind=engine)
@@ -65,6 +68,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+
+# 这是改版前的版本
+
+
+
 # 注册路由
 app.include_router(user.router)
 app.include_router(interview.router)
@@ -73,6 +82,12 @@ app.include_router(stats.router)
 app.include_router(payment.router)
 app.include_router(admin.router)
 app.include_router(assistant.router)
+app.include_router(resume.router)
+
+# 挂载静态文件目录（用户头像等上传文件）
+uploads_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads")
+os.makedirs(uploads_dir, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=uploads_dir), name="uploads")
 
 
 @app.get("/health")
