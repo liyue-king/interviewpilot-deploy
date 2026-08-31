@@ -434,6 +434,34 @@ class InterviewService:
         }
 
     @staticmethod
+    def _dim_config(interviewer_type: str) -> dict:
+        """按面试类型返回维度配置：hr_ai → 五维，其余 → 四维。
+        interview.py 的 _generate_report 与 report.py 的 get_report 共用此分支。
+        """
+        if interviewer_type == "hr_ai":
+            return {
+                "keys": ["motivation", "teamwork", "culture_fit", "resilience", "career_planning"],
+                "labels": ["求职动机", "团队协作", "文化契合", "压力应对", "职业规划"],
+                "descs": [
+                    "对公司/岗位的真实兴趣与匹配理由",
+                    "合作意识、沟通、冲突处理",
+                    "与公司价值观、工作方式的一致性",
+                    "抗压、情绪管理、问题解决",
+                    "自我认知、发展路径清晰度",
+                ],
+            }
+        return {
+            "keys": ["technical", "completeness", "expression", "practical"],
+            "labels": ["技术正确性", "回答完整性", "逻辑表达", "实战扩展"],
+            "descs": [
+                "对技术原理的掌握准确度与深度",
+                "回答是否全面覆盖问题要点",
+                "逻辑清晰、结构合理、表达流畅",
+                "结合实际项目经验的拓展能力",
+            ],
+        }
+
+    @staticmethod
     def _generate_report(db: Session, session: InterviewSession):
         rounds = (
             db.query(InterviewRound)
@@ -444,9 +472,12 @@ class InterviewService:
         if not rounds:
             return
 
+        dim = InterviewService._dim_config(session.interviewer_type)
+        dim_keys = dim["keys"]
+
         round_details = []
         all_weak_points = []
-        dimension_scores = {"technical": [], "completeness": [], "expression": [], "practical": []}
+        dimension_scores = {k: [] for k in dim_keys}
 
         for idx, r in enumerate(rounds, 1):
             if r.scores:
@@ -496,18 +527,10 @@ class InterviewService:
                 all_weak_points.extend(r.weak_points)
 
         avg_scores = {
-            "technical": round(sum(dimension_scores["technical"]) / len(dimension_scores["technical"]), 2)
-            if dimension_scores["technical"]
-            else 70,
-            "completeness": round(sum(dimension_scores["completeness"]) / len(dimension_scores["completeness"]), 2)
-            if dimension_scores["completeness"]
-            else 70,
-            "expression": round(sum(dimension_scores["expression"]) / len(dimension_scores["expression"]), 2)
-            if dimension_scores["expression"]
-            else 70,
-            "practical": round(sum(dimension_scores["practical"]) / len(dimension_scores["practical"]), 2)
-            if dimension_scores["practical"]
-            else 70,
+            k: round(sum(dimension_scores[k]) / len(dimension_scores[k]), 2)
+            if dimension_scores[k]
+            else 70
+            for k in dim_keys
         }
 
         unique_weak_points = list(dict.fromkeys(all_weak_points))[:5]
@@ -530,22 +553,10 @@ class InterviewService:
         else:
             summary_text = f"本次面试总分 {overall:.1f} 分，建议针对薄弱点加强练习，重点关注下方标记的知识领域。"
 
-        dim_names = ["技术正确性", "回答完整性", "逻辑表达", "实战扩展"]
-        dim_descs = [
-            "对技术原理的掌握准确度与深度",
-            "回答是否全面覆盖问题要点",
-            "逻辑清晰、结构合理、表达流畅",
-            "结合实际项目经验的拓展能力",
-        ]
-        user_score_list = [
-            avg_scores["technical"],
-            avg_scores["completeness"],
-            avg_scores["expression"],
-            avg_scores["practical"],
-        ]
+        user_score_list = [avg_scores[k] for k in dim_keys]
         abilities_data = [
-            {"name": dim_names[i], "score": user_score_list[i], "description": dim_descs[i]}
-            for i in range(4)
+            {"name": dim["labels"][i], "score": user_score_list[i], "description": dim["descs"][i]}
+            for i in range(len(dim_keys))
         ]
 
         # 计算同岗位参考均值作为基准线
@@ -572,7 +583,7 @@ class InterviewService:
             "total_score": overall,
             "summary": summary_text,
             "radar_data": {
-                "dimensions": dim_names,
+                "dimensions": dim["labels"],
                 "user_scores": user_score_list,
                 "avg_scores": ref_scores,
             },

@@ -14,6 +14,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.llm.chains.personalized_adapt import PersonalizedAdaptChain
 from app.llm.chains.scoring import ScoringChain
 from app.models.interview import (
     FollowUpRecord,
@@ -23,17 +24,47 @@ from app.models.interview import (
 )
 from app.models.resume import Resume
 from app.services import interview_cache
+from app.services.question_search import question_search_service
 
 
 class ResumeInterviewService:
     def __init__(self):
         self._scoring: Optional[ScoringChain] = None
+        self._adapt: Optional[PersonalizedAdaptChain] = None
 
     @property
     def scoring(self) -> ScoringChain:
         if self._scoring is None:
-            self._scoring = ScoringChain()
+            if settings.SCORING_GRAPH_ENABLED:
+                # 多链评分：LangGraph 评分图（证据抽取→4维并行→加权汇总→质量门→深度审查）
+                # 接口与 ScoringChain.score 一致，图异常自动降级单 chain
+                from app.llm.chains.graph_scoring import GraphScoringChain
+                self._scoring = GraphScoringChain()
+            else:
+                self._scoring = ScoringChain()
         return self._scoring
+
+    @property
+    def adapt(self) -> PersonalizedAdaptChain:
+        if self._adapt is None:
+            self._adapt = PersonalizedAdaptChain()
+        return self._adapt
+
+    # ───────────────────────── 钩子（子类覆写） ─────────────────────────
+
+    def _state_key(self, session_id: int) -> str:
+        """Redis 会话状态 key，HR 子类覆写为 hr:sess:{id}"""
+        return interview_cache.session_state_key(session_id)
+
+    def _fallback_result(self) -> dict:
+        """评分异常时的兜底结果，HR 子类覆写为五维默认分"""
+        return {
+            "next_action": 1,
+            "follow_up_question": "",
+            "scores": {"technical": 65, "completeness": 65, "expression": 65, "practical": 65},
+            "total_score": 65.0,
+            "feedback": "评分服务暂不可用，按默认分计入",
+        }
 
     # ───────────────────────── 会话创建 ─────────────────────────
 
@@ -82,7 +113,7 @@ class ResumeInterviewService:
             "rounds": [],
         }
         await interview_cache.cache_set(
-            interview_cache.session_state_key(session.id),
+            self._state_key(session.id),
             state,
             interview_cache.SESSION_STATE_TTL,
         )
@@ -101,14 +132,15 @@ class ResumeInterviewService:
         }
 
     async def _load_questions(self, db: Session, resume: Resume) -> list:
-        """优先读 Redis 缓存，miss 则从题库按 id 读，再 miss 则从 ES 分片重建题库。"""
+        """四级降级加载题目：① Redis ② MySQL question_ids ③ ES 简历分片重建
+        ④ ES 语义检索兜底；加载后若数量不足再走语义补充。"""
         cached = await interview_cache.cache_get(
             interview_cache.resume_questions_key(resume.id)
         )
         if cached:
             return cached
 
-        # MySQL 题库
+        # ①② MySQL 题库
         questions = []
         if resume.question_ids:
             rows = (
@@ -133,9 +165,9 @@ class ResumeInterviewService:
                 questions,
                 interview_cache.RESUME_QUESTIONS_TTL,
             )
-            return questions
+            return await self._maybe_supplement(db, resume, questions)
 
-        # ES 兜底：从分片拼接简历文本 → 重新 LLM 提取题库
+        # ③ ES 兜底：从分片拼接简历文本 → 重新 LLM 提取题库
         try:
             from app.services import es_store
             chunks = es_store.fetch_resume_chunks(resume.id)
@@ -147,15 +179,20 @@ class ResumeInterviewService:
                         resume_text=text, difficulty=resume.difficulty
                     )
                     # 持久化回 MySQL 题库
+                    import hashlib
                     ids = []
                     for q in extracted["questions"]:
+                        stem = q["question"]
                         row = InterviewQuestion(
                             category=q.get("category") or "简历面试",
                             subcategory="简历ES重建",
-                            stem=q["question"],
+                            stem=stem,
                             reference_answer=q.get("reference_answer", ""),
                             difficulty=resume.difficulty,
                             weight=1,
+                            question_type=q.get("question_type") or "generic",
+                            tags=q.get("tags") or [],
+                            embedding_hash=hashlib.sha256(stem.encode("utf-8")).hexdigest(),
                         )
                         db.add(row)
                         db.flush()
@@ -169,11 +206,188 @@ class ResumeInterviewService:
                         questions,
                         interview_cache.RESUME_QUESTIONS_TTL,
                     )
-                    return questions
+                    return await self._maybe_supplement(db, resume, questions)
         except Exception as e:
             print(f"[ES 兜底] 从 ES 重建题库失败 (resume_id={resume.id}): {e}")
 
+        # ④ ES 语义检索兜底：跨简历复用相似题目
+        if settings.ES_QUESTION_REUSE_ENABLED:
+            questions = await self._load_from_es_similar(db, resume)
+            if questions:
+                await interview_cache.cache_set(
+                    interview_cache.resume_questions_key(resume.id),
+                    questions,
+                    interview_cache.RESUME_QUESTIONS_TTL,
+                )
+                return await self._maybe_supplement(db, resume, questions)
+
         return []
+
+    async def _maybe_supplement(self, db: Session, resume: Resume, questions: list) -> list:
+        """题目数低于阈值时，从 ES 语义检索补充。"""
+        if not settings.ES_SUPPLEMENT_ENABLED:
+            return questions
+        if len(questions) >= settings.ES_MIN_QUESTIONS:
+            return questions
+        try:
+            need = settings.ES_MIN_QUESTIONS - len(questions)
+            supplement = await self._supplement_questions(db, resume, questions, need)
+            questions.extend(supplement)
+            # 补充后刷新 Redis 缓存
+            await interview_cache.cache_set(
+                interview_cache.resume_questions_key(resume.id),
+                questions,
+                interview_cache.RESUME_QUESTIONS_TTL,
+            )
+        except Exception as e:
+            print(f"[ES 补充] 语义补充失败 (resume_id={resume.id}): {e}")
+        return questions
+
+    def _get_resume_text(self, db: Session, resume: Resume) -> str:
+        """获取简历正文：优先 MySQL raw_text，缺失则拼 ES 简历分片。"""
+        if resume.raw_text and resume.raw_text.strip():
+            return resume.raw_text
+        try:
+            from app.services import es_store
+            chunks = es_store.fetch_resume_chunks(resume.id)
+            if chunks:
+                return "\n".join(c.get("content", "") for c in chunks)
+        except Exception:
+            pass
+        return ""
+
+    async def _load_from_es_similar(self, db: Session, resume: Resume) -> list:
+        """第四级：用简历正文做语义检索，跨简历复用相似题目。
+
+        命中的题目在 MySQL 新建一条副本（subcategory='ES语义复用'），
+        保留 reuse_source_id 指向原题用于质量追踪；personalized 题重生成答案。
+        """
+        text = self._get_resume_text(db, resume)
+        if len((text or "").strip()) < 20:
+            return []
+        try:
+            hits = await question_search_service.search_similar(
+                query_text=text,
+                difficulty=resume.difficulty,
+                position=resume.position,
+                question_type="generic",
+                top_k=settings.RESUME_QUESTION_COUNT,
+            )
+        except Exception as e:
+            print(f"[ES 语义兜底] 检索失败 (resume_id={resume.id}): {e}")
+            return []
+        if not hits:
+            return []
+        return await self._persist_reused(db, resume, hits)
+
+    async def _supplement_questions(
+        self, db: Session, resume: Resume, existing: list, need: int
+    ) -> list:
+        """三轮渐进补充：同 pos+diff+generic ≥0.88 → 同 pos+generic ≥0.82 → 仅 generic ≥0.78。"""
+        text = self._get_resume_text(db, resume)
+        if len((text or "").strip()) < 20:
+            return []
+
+        existing_ids = [q.get("id") for q in existing if q.get("id")]
+        # 同时排除 ES 原始题 ID（reuse_source_id），避免已通过 _load_from_es_similar
+        # 加载的题在补充检索中再次命中（q["id"] 是 MySQL 副本新 ID，不在 ES 中）
+        existing_ids += [q.get("reuse_source_id") for q in existing if q.get("reuse_source_id")]
+        existing_cats = {q.get("category") for q in existing}
+        supplements: list[dict] = []
+
+        rounds = [
+            {"difficulty": resume.difficulty, "position": resume.position, "question_type": "generic", "min_score": 0.88, "top_k": need * 3},
+            {"difficulty": None, "position": resume.position, "question_type": "generic", "min_score": 0.82, "top_k": need * 3},
+            {"difficulty": None, "position": None, "question_type": "generic", "min_score": 0.78, "top_k": need * 2},
+        ]
+
+        for r in rounds:
+            if len(supplements) >= need:
+                break
+            try:
+                hits = await question_search_service.search_similar(
+                    query_text=text,
+                    difficulty=r["difficulty"],
+                    position=r["position"],
+                    question_type=r["question_type"],
+                    min_score=r["min_score"],
+                    top_k=r["top_k"],
+                    exclude_ids=existing_ids + [s.get("reuse_source_id") for s in supplements if s.get("reuse_source_id")],
+                )
+            except Exception as e:
+                print(f"[ES 补充] 检索轮次失败: {e}")
+                continue
+            for h in hits:
+                if h.get("category") in existing_cats:
+                    continue
+                persisted = await self._persist_one_reused(db, resume, h)
+                if persisted:
+                    supplements.append(persisted)
+                    existing_cats.add(persisted.get("category"))
+                    if len(supplements) >= need:
+                        break
+
+        # 持久化补充题（flush 过的行统一提交；复用热度与得分由 record_reuse_score
+        # 在面试结束时统一回写，避免补充阶段立即计数导致双重计数）
+        try:
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            print(f"[ES 补充] 补充题持久化失败 (resume_id={resume.id}): {e}")
+        return supplements
+
+    async def _persist_reused(self, db: Session, resume: Resume, hits: list[dict]) -> list:
+        """批量持久化复用题目为 MySQL 副本。"""
+        out = []
+        for h in hits:
+            persisted = await self._persist_one_reused(db, resume, h)
+            if persisted:
+                out.append(persisted)
+        db.commit()
+        return out
+
+    async def _persist_one_reused(self, db: Session, resume: Resume, hit: dict) -> Optional[dict]:
+        """将单条 ES 命中题落为 MySQL 副本。personalized 题重生成答案。"""
+        src_qid = hit.get("question_id")
+        stem = hit.get("stem") or ""
+        if not stem:
+            return None
+        reference_answer = hit.get("reference_answer") or ""
+        qtype = hit.get("question_type") or "generic"
+
+        # 个性化题：基于当前简历重生成参考答案
+        if qtype == "personalized" and resume.raw_text:
+            try:
+                reference_answer = await self.adapt.adapt(
+                    question_stem=stem,
+                    original_answer=reference_answer,
+                    target_resume_text=resume.raw_text,
+                )
+            except Exception:
+                pass
+
+        import hashlib
+        row = InterviewQuestion(
+            category=hit.get("category") or "简历面试",
+            subcategory="ES语义复用" if qtype == "generic" else "ES语义复用-适配",
+            stem=stem,
+            reference_answer=reference_answer,
+            difficulty=hit.get("difficulty") or resume.difficulty,
+            weight=1,
+            question_type=qtype,
+            tags=hit.get("tags") or [],
+            embedding_hash=hashlib.sha256(stem.encode("utf-8")).hexdigest(),
+        )
+        db.add(row)
+        db.flush()
+        return {
+            "id": row.id,
+            "question": stem,
+            "category": row.category,
+            "reference_answer": reference_answer,
+            "source": "es_semantic_reuse",
+            "reuse_source_id": src_qid,
+        }
 
     @staticmethod
     def _new_round(q: dict) -> dict:
@@ -182,6 +396,8 @@ class ResumeInterviewService:
             "question": q["question"],
             "category": q.get("category", "通用"),
             "reference_answer": q.get("reference_answer", ""),
+            "source": q.get("source", ""),                 # es_semantic_reuse 标记
+            "reuse_source_id": q.get("reuse_source_id"),   # 复用原题 id，用于质量追踪
             "answers": [],
             "skipped": False,
             "score": None,
@@ -192,12 +408,12 @@ class ResumeInterviewService:
 
     async def get_state(self, session_id: int) -> Optional[dict]:
         return await interview_cache.cache_get(
-            interview_cache.session_state_key(session_id)
+            self._state_key(session_id)
         )
 
     async def _save_state(self, session_id: int, state: dict) -> None:
         await interview_cache.cache_set(
-            interview_cache.session_state_key(session_id),
+            self._state_key(session_id),
             state,
             interview_cache.SESSION_STATE_TTL,
         )
@@ -227,13 +443,7 @@ class ResumeInterviewService:
                 follow_up_count=state["follow_up_count"],
             )
         except Exception:
-            result = {
-                "next_action": 1,
-                "follow_up_question": "",
-                "scores": {"technical": 65, "completeness": 65, "expression": 65, "practical": 65},
-                "total_score": 65.0,
-                "feedback": "评分服务暂不可用，按默认分计入",
-            }
+            result = self._fallback_result()
 
         score = float(result["total_score"])
         cur["answers"].append(
@@ -244,6 +454,7 @@ class ResumeInterviewService:
                 "score": score,
                 "scores": result["scores"],
                 "feedback": result["feedback"],
+                "weak_points": result.get("weak_points") or [],
             }
         )
         cur["score"] = score
@@ -396,11 +607,13 @@ class ResumeInterviewService:
             followups = [a for a in r["answers"] if a["type"] == "followup"]
 
             round_score = r["score"] if r["score"] is not None else settings.INTERVIEW_SKIP_SCORE
+            # 评分图产出的细粒度薄弱点（各维度 miss_points 汇总），比单纯用 category 更有信息量
+            llm_weak = (main or {}).get("weak_points") or []
             weak_points = []
             if r["skipped"]:
                 weak_points = [f"{r['category']}（未作答）"]
             elif round_score < settings.INTERVIEW_PASS_SCORE:
-                weak_points = [r["category"]]
+                weak_points = llm_weak or [r["category"]]
 
             db_round = InterviewRound(
                 session_id=session_id,
@@ -416,6 +629,15 @@ class ResumeInterviewService:
             )
             db.add(db_round)
             db.flush()
+
+            # 质量追踪：ES 语义复用题的得分回写到原题（reuse_source_id），触发自动降权
+            if r.get("source") == "es_semantic_reuse" and r.get("reuse_source_id"):
+                try:
+                    await question_search_service.record_reuse_score(
+                        db, int(r["reuse_source_id"]), float(round_score)
+                    )
+                except Exception as e:
+                    print(f"[质量追踪] 复用题得分回写失败 (src={r.get('reuse_source_id')}): {e}")
 
             for i, fu in enumerate(followups, 1):
                 db.add(
@@ -441,7 +663,7 @@ class ResumeInterviewService:
 
         # 清除 Redis 会话缓存（题库缓存保留）
         await interview_cache.cache_delete(
-            interview_cache.session_state_key(session_id)
+            self._state_key(session_id)
         )
 
         return {

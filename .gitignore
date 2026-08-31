@@ -9,6 +9,10 @@ venv/
 .idea/
 .vscode/
 
+# AI 工具本地记忆/文档
+.trae/
+.workbuddy/
+
 # Node
 node_modules/
 frontend/dist/

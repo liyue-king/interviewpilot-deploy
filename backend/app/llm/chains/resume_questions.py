@@ -43,6 +43,12 @@ class ResumeQuestionsChain:
         questions = [q for q in data.get("questions", []) if q.get("question")]
         if not questions:
             raise ValueError("LLM 未能从简历中提取到有效面试题")
+        # 透传 question_type / tags（缺失给默认值，保证下游 ES 写入/检索字段完整）
+        for q in questions:
+            q.setdefault("question_type", "generic")
+            q.setdefault("tags", [])
+            if not isinstance(q.get("tags"), list):
+                q["tags"] = []
         return {
             "position": data.get("position") or "通用技术岗位",
             "questions": questions[:count],

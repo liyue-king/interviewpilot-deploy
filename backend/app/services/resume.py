@@ -10,16 +10,20 @@ ES 分片：解析后简历正文按 500 字分片写入 Elasticsearch（192.168
 """
 import hashlib
 import io
+import threading
+from datetime import datetime
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.llm.chains.resume_questions import ResumeQuestionsChain
+from app.llm.embedding import embedding_service
 from app.models.interview import InterviewQuestion
 from app.models.resume import Resume
 from app.services import interview_cache
 from app.services import es_store
+from app.services import es_question_store
 
 SUPPORTED_EXT = {".pdf", ".docx", ".txt", ".md"}
 
@@ -210,13 +214,17 @@ class ResumeService:
         # 4. 题目 + 参考答案持久化到题库（后续面试者直接复用）
         question_ids = []
         for q in questions:
+            stem = q["question"]
             row = InterviewQuestion(
                 category=q.get("category") or "简历面试",
                 subcategory="简历提取",
-                stem=q["question"],
+                stem=stem,
                 reference_answer=q.get("reference_answer", ""),
                 difficulty=difficulty,
                 weight=1,
+                question_type=q.get("question_type") or "generic",
+                tags=q.get("tags") or [],
+                embedding_hash=hashlib.sha256(stem.encode("utf-8")).hexdigest(),
             )
             db.add(row)
             db.flush()
@@ -254,6 +262,9 @@ class ResumeService:
             text=resume_text,
         )
 
+        # 8. 题目语义索引写入 ES（含 embedding，供跨简历语义复用；后台线程 best-effort）
+        self._index_questions_to_es(questions, position=position, resume_id=resume.id)
+
         return {
             "resume_id": resume.id,
             "position": position,
@@ -261,6 +272,51 @@ class ResumeService:
             "questions": questions,
             "reused": False,
         }
+
+    @staticmethod
+    def _index_questions_to_es(questions: list[dict], *, position: str, resume_id: int) -> None:
+        """将题目 + embedding 写入 ES 题目语义索引（后台线程，best-effort）。
+
+        - 用 stem 的 sha256 作为 embedding_hash，已写过的跳过（避免重复 embed）。
+        - embedding 调用或 ES 写入失败仅打印日志，不影响上传主流程。
+        """
+        if not questions:
+            return
+
+        def _write():
+            try:
+                stems = [q.get("question", "") for q in questions]
+                vectors = embedding_service.embed_batch(stems)
+                docs = []
+                for q, vec in zip(questions, vectors):
+                    qid = q.get("id")
+                    if not qid or not vec:
+                        continue
+                    stem = q.get("question", "")
+                    docs.append({
+                        "question_id": qid,
+                        "category": q.get("category") or "简历面试",
+                        "subcategory": "简历提取",
+                        "stem": stem,
+                        "reference_answer": q.get("reference_answer", ""),
+                        "difficulty": q.get("difficulty") or "中级",
+                        "question_type": q.get("question_type") or "generic",
+                        "position": position,
+                        "tags": q.get("tags") or [],
+                        "embedding_vector": vec,
+                        "source_resume_id": resume_id,
+                        "is_generic": (q.get("question_type") or "generic") == "generic",
+                        "usage_count": 0,
+                        "quality_flag": "good",
+                        "create_time": datetime.utcnow().isoformat(),
+                    })
+                if docs:
+                    es_question_store.index_questions(docs)
+                    print(f"[ES-题目] 已索引 {len(docs)} 题 (resume_id={resume_id})")
+            except Exception as e:
+                print(f"[ES-题目] 题目索引写入失败 (resume_id={resume_id}): {e}")
+
+        threading.Thread(target=_write, daemon=True).start()
 
     @staticmethod
     def get_resume(db: Session, resume_id: int, user_id: int) -> Optional[Resume]:

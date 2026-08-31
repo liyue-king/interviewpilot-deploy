@@ -61,6 +61,24 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    path: '/hr/config',
+    name: 'HrConfig',
+    component: () => import('@/views/hr/ConfigView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/hr/reading/:id',
+    name: 'HrReading',
+    component: () => import('@/views/hr/ReadingView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/hr/interview/:id',
+    name: 'HrInterview',
+    component: () => import('@/views/resume/InterviewView.vue'),
+    meta: { requiresAuth: true, hr: true },
+  },
+  {
     path: '/report/:id',
     name: 'Report',
     component: () => import('@/views/ReportView.vue'),

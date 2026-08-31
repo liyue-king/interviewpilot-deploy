@@ -133,6 +133,7 @@ async function loadRecent() {
 // ── 路由 ──
 function goConfig() { router.push('/interview/config') }
 function goResume() { router.push('/resume/upload') }
+function goHr() { router.push('/hr/config') }
 function goHistory() { router.push('/history') }
 function goReport(id) { if (id) router.push(`/report/${id}`) }
 
@@ -242,6 +243,16 @@ onBeforeUnmount(() => {
             <div class="qa-body">
               <div class="qa-title">简历面试</div>
               <div class="qa-desc">上传简历，AI 提取针对性题目精准考察</div>
+            </div>
+            <span class="material-symbols-outlined qa-arrow">arrow_forward</span>
+          </button>
+          <button class="qa-card" @click="goHr">
+            <div class="qa-icon qa-hr">
+              <span class="material-symbols-outlined filled">groups</span>
+            </div>
+            <div class="qa-body">
+              <div class="qa-title">人事面试</div>
+              <div class="qa-desc">阅读公司介绍，AI 模拟 HR 五维度问答</div>
             </div>
             <span class="material-symbols-outlined qa-arrow">arrow_forward</span>
           </button>
@@ -382,6 +393,7 @@ onBeforeUnmount(() => {
 .qa-icon { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .qa-play { background: linear-gradient(135deg, #6366F1, #8B5CF6); color: #fff; }
 .qa-resume { background: linear-gradient(135deg, #10B981, #34D399); color: #fff; }
+.qa-hr { background: linear-gradient(135deg, #EC4899, #F43F5E); color: #fff; }
 .qa-history { background: linear-gradient(135deg, #F59E0B, #EF4444); color: #fff; }
 .qa-body { flex: 1; min-width: 0; }
 .qa-title { font-size: 15px; font-weight: 700; color: var(--text-primary); margin-bottom: 3px; }

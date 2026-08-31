@@ -2,13 +2,14 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getResumeWsUrl, synthesizeSpeech } from '@/api'
+import { getResumeWsUrl, getHrWsUrl, synthesizeSpeech } from '@/api'
 
 const STATES = { SPEAKING: 'speaking', LISTENING: 'listening', THINKING: 'thinking' }
 
 const router = useRouter()
 const route = useRoute()
 const sessionId = computed(() => route.params.id)
+const isHr = computed(() => !!route.meta.hr)
 
 const position = ref('简历面试')
 const difficulty = ref('中级')
@@ -97,7 +98,7 @@ let reconnectTimer = null
 function connectWs() {
   wsError.value = ''
   try {
-    ws = new WebSocket(getResumeWsUrl(sessionId.value))
+    ws = new WebSocket((isHr.value ? getHrWsUrl : getResumeWsUrl)(sessionId.value))
   } catch (e) {
     wsError.value = '无法建立连接'
     return
@@ -366,7 +367,7 @@ onUnmounted(() => {
           <span class="material-symbols-outlined filled">bolt</span>
         </div>
         <div class="position-info">
-          <span class="position-label">简历面试</span>
+          <span class="position-label">{{ isHr ? '人事面试' : '简历面试' }}</span>
           <span class="position-name">{{ position }}</span>
         </div>
       </div>

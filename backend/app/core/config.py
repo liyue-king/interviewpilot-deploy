@@ -76,6 +76,13 @@ class Settings:
     INTERVIEW_MAX_FOLLOWUP = int(os.getenv("INTERVIEW_MAX_FOLLOWUP", "2"))  # 每题最多追问次数
     INTERVIEW_SKIP_SCORE = float(os.getenv("INTERVIEW_SKIP_SCORE", "30"))  # 主动跳过题的计分
 
+    # ── 人事面试模块 ──
+    HR_DEFAULT_COMPANY = os.getenv("HR_DEFAULT_COMPANY", "数智未来科技有限公司")
+    HR_DEFAULT_POSITION = os.getenv("HR_DEFAULT_POSITION", "通用岗位")
+    HR_QUESTION_COUNT = int(os.getenv("HR_QUESTION_COUNT", "6"))  # HR 面试题数
+    HR_READING_SECONDS = int(os.getenv("HR_READING_SECONDS", "300"))  # 公司介绍阅读倒计时(秒)
+    HR_INTRO_MAX_TOKENS = int(os.getenv("HR_INTRO_MAX_TOKENS", "1024"))
+
     # ── MinerU 文档解析（替代 pypdf，专业 PDF 识别） ──
     MINERU_API_KEY = os.getenv("MINERU_API_KEY", "")
     MINERU_BASE_URL = os.getenv("MINERU_BASE_URL", "https://mineru.net/api/v4/extract/task")
@@ -83,6 +90,32 @@ class Settings:
     # ── Elasticsearch（简历分片存储与检索） ──
     ES_HOST = os.getenv("ES_HOST", "http://192.168.138.134:9200")
     ES_INDEX = os.getenv("ES_INDEX", "resume_chunks")
+
+    # ── Embedding（题目语义向量化，Qwen DashScope OpenAI 兼容接口） ──
+    # DeepSeek 无 embedding 接口，统一走 Qwen text-embedding-v3（复用 QWEN_API_KEY / QWEN_BASE_URL）。
+    EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "qwen")  # qwen / ollama / openai
+    EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-v3")
+    EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "1024"))  # 必须与模型原生输出维度一致（Qwen v3 默认 1024）
+    EMBEDDING_OLLAMA_MODEL = os.getenv("EMBEDDING_OLLAMA_MODEL", "nomic-embed-text")
+    EMBEDDING_BATCH_SIZE = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
+
+    # ── ES 语义题目检索（跨简历题目语义复用） ──
+    ES_QUESTION_INDEX = os.getenv("ES_QUESTION_INDEX", "interview_questions")
+    ES_SIMILARITY_THRESHOLD = float(os.getenv("ES_SIMILARITY_THRESHOLD", "0.85"))  # 余弦相似度阈值
+    ES_MAX_SIMILAR_RESULTS = int(os.getenv("ES_MAX_SIMILAR_RESULTS", "5"))
+    ES_MIN_QUESTIONS = int(os.getenv("ES_MIN_QUESTIONS", "6"))  # 题目数低于此值触发语义补充
+    ES_SUPPLEMENT_ENABLED = os.getenv("ES_SUPPLEMENT_ENABLED", "True") == "True"  # 语义补充总开关
+    ES_QUESTION_REUSE_ENABLED = os.getenv("ES_QUESTION_REUSE_ENABLED", "True") == "True"  # 语义复用总开关
+
+    # ── LangGraph 多链评分（多智能体并行评分，替代单次大 prompt）──
+    # 关闭时评分走旧 ScoringChain 单次调用；开启走 10 节点评分图（证据抽取→4维并行→加权汇总→质量门→深度审查）。
+    SCORING_GRAPH_ENABLED = os.getenv("SCORING_GRAPH_ENABLED", "False") == "True"  # 评分总开关（灰度，默认关）
+    SCORE_RAG_ANCHOR_ENABLED = os.getenv("SCORE_RAG_ANCHOR_ENABLED", "True") == "True"  # 评分锚点 RAG 检索（best-effort，ES 离线自动降级空锚点）
+    SCORE_ANCHOR_TOP_K = int(os.getenv("SCORE_ANCHOR_TOP_K", "3"))  # 评分锚点检索数
+    SCORE_DEEP_REVIEW_ENABLED = os.getenv("SCORE_DEEP_REVIEW_ENABLED", "True") == "True"  # 质量门触发深度审查
+    SCORE_SPREAD_THRESHOLD = float(os.getenv("SCORE_SPREAD_THRESHOLD", "25"))  # 维度分极差触发深度审查阈值
+    SCORE_BORDER_ZONE = (55, 75)  # 决策敏感带（综合分落此区间触发深度审查）
+    SYNTHESIZE_LLM = os.getenv("SYNTHESIZE_LLM", "True") == "True"  # 汇总阶段是否用 LLM 生成 feedback/追问（关闭则纯规则拼接）
 
     # Dify AI工作流配置
     DIFY_BASE_URL = os.getenv("DIFY_BASE_URL", "https://api.dify.ai/v1")

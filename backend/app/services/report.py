@@ -2,6 +2,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
 from app.models.interview import FollowUpRecord, InterviewSession, InterviewRound, InterviewQuestion
+from app.services.interview import InterviewService
 
 
 class ReportService:
@@ -98,9 +99,10 @@ class ReportService:
                 "follow_ups": follow_up_data,
             })
 
-        # 从实际轮次计算雷达分数
-        dim_keys = ["technical", "completeness", "expression", "practical"]
-        dim_labels = ["技术正确性", "回答完整性", "逻辑表达", "实战扩展"]
+        # 从实际轮次计算雷达分数（按面试类型动态取维度：hr_ai→五维，其余→四维）
+        dim = InterviewService._dim_config(session.interviewer_type)
+        dim_keys = dim["keys"]
+        dim_labels = dim["labels"]
         dim_scores = {k: [] for k in dim_keys}
         for r in rounds:
             if r.scores:
@@ -130,15 +132,9 @@ class ReportService:
         else:
             summary_text = f"本次面试总分 {overall:.1f} 分，建议针对薄弱点加强练习。"
 
-        dim_descs = [
-            "对技术原理的掌握准确度与深度",
-            "回答是否全面覆盖问题要点",
-            "逻辑清晰、结构合理、表达流畅",
-            "结合实际项目经验的拓展能力",
-        ]
         abilities_data = [
-            {"name": dim_labels[i], "score": user_scores[i], "description": dim_descs[i]}
-            for i in range(4)
+            {"name": dim_labels[i], "score": user_scores[i], "description": dim["descs"][i]}
+            for i in range(len(dim_keys))
         ]
 
         return {

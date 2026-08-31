@@ -5,18 +5,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.core.database import engine, Base
 from app.core.config import settings
-from app.api import user, interview, report, stats, payment, admin, assistant, resume
+from app.api import user, interview, report, stats, payment, admin, assistant, resume, hr
 
 # 导入模型以确保表被创建
 from app.models import user as user_model
 from app.models import interview as interview_model
 from app.models import order as order_model  # 确保 Order 表被创建
 from app.models import resume as resume_model  # 确保 Resume 表被创建
+from app.models import hr as hr_model  # 确保 HRInterviewSession 表被创建
 
 # 创建数据库表
 Base.metadata.create_all(bind=engine)
 
-# 初始化数据
+# 初始化数据（含 interview_questions 新字段 guarded ALTER）
 from app.core.database import SessionLocal
 from app.core.init_data import init_db_data
 db = SessionLocal()
@@ -24,6 +25,22 @@ try:
     init_db_data(db)
 finally:
     db.close()
+
+# 初始化 ES 题目语义索引（幂等，失败不阻塞启动，仅降级语义复用）
+from app.services.es_question_store import ensure_question_index
+try:
+    ensure_question_index()
+    print("✅ ES 题目语义索引已就绪")
+except Exception as e:
+    print(f"⚠️ ES 题目索引初始化失败（语义复用将降级）: {e}")
+
+# 初始化 ES 简历分片索引（幂等，失败不阻塞启动，仅降级简历分片检索）
+from app.services.es_store import ensure_resume_index
+try:
+    ensure_resume_index()
+    print("✅ ES 简历分片索引已就绪")
+except Exception as e:
+    print(f"⚠️ ES 简历索引初始化失败（简历分片将降级为纯 MySQL）: {e}")
 
 app = FastAPI(
     title="InterviewPilot API",
@@ -83,6 +100,7 @@ app.include_router(payment.router)
 app.include_router(admin.router)
 app.include_router(assistant.router)
 app.include_router(resume.router)
+app.include_router(hr.router)
 
 # 挂载静态文件目录（用户头像等上传文件）
 uploads_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads")

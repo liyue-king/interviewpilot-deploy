@@ -73,7 +73,26 @@ class InterviewQuestion(Base):
     reference_answer = Column(Text, nullable=True)
     difficulty = Column(String(20), nullable=False)
     weight = Column(Integer, default=1)
+    # ── ES 语义复用相关（init_data guarded ALTER 补列） ──
+    question_type = Column(String(20), default="generic")  # generic / personalized
+    tags = Column(JSON, nullable=True)  # 技术标签，如 ["Java","Spring"]
+    embedding_hash = Column(String(64), nullable=True, index=True)  # stem sha256，避免重复 embed
     create_time = Column(DateTime, server_default=func.now())
+
+
+class QuestionReuseStats(Base):
+    """题目复用质量追踪：被复用次数 / 平均得分 / 正面反馈率 / 质量标记（用于自动降权）"""
+    __tablename__ = "question_reuse_stats"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    question_id = Column(BigInteger, ForeignKey("interview_questions.id", ondelete="CASCADE"), nullable=False, index=True)
+    reuse_count = Column(Integer, default=0)
+    avg_score = Column(DECIMAL(5, 2), default=0.0)
+    positive_feedback_rate = Column(DECIMAL(5, 4), default=0.0)  # 得分 >= 60 占比
+    last_reused_at = Column(DateTime, nullable=True)
+    quality_flag = Column(String(20), default="good")  # good / warning / bad
+    create_time = Column(DateTime, server_default=func.now())
+    update_time = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
 
 class InterviewerProfile(Base):

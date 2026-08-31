@@ -39,6 +39,16 @@ def session_state_key(session_id: int) -> str:
     return f"ri:sess:{session_id}"
 
 
+def hr_session_state_key(session_id: int) -> str:
+    """HR 面试会话状态 key"""
+    return f"hr:sess:{session_id}"
+
+
+def hr_intro_key(session_id: int) -> str:
+    """HR 公司介绍缓存 key（供 ReadingView 刷新恢复）"""
+    return f"hr:intro:{session_id}"
+
+
 async def cache_set(key: str, value: Any, ttl: int) -> None:
     await get_client().setex(key, ttl, json.dumps(value, ensure_ascii=False))
 

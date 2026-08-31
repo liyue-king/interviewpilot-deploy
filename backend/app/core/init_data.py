@@ -1,3 +1,4 @@
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.interview import InterviewQuestion, InterviewerProfile
@@ -6,6 +7,30 @@ from app.models.interview import InterviewQuestion, InterviewerProfile
 def init_db_data(db: Session):
     init_interviewer_profiles(db)
     init_interview_questions(db)
+    init_question_columns(db)
+
+
+def init_question_columns(db: Session):
+    """为 interview_questions 补充 ES 语义复用所需字段（已存在则跳过，幂等）。
+
+    Base.metadata.create_all 只建新表、不为已存在的表加列，故此处用 guarded ALTER。
+    """
+    try:
+        rows = db.execute(text("SHOW COLUMNS FROM interview_questions")).fetchall()
+        cols = {r[0] for r in rows}
+        if "question_type" not in cols:
+            db.execute(text("ALTER TABLE interview_questions ADD COLUMN question_type VARCHAR(20) DEFAULT 'generic'"))
+        if "tags" not in cols:
+            db.execute(text("ALTER TABLE interview_questions ADD COLUMN tags JSON NULL"))
+        if "embedding_hash" not in cols:
+            db.execute(text(
+                "ALTER TABLE interview_questions ADD COLUMN embedding_hash VARCHAR(64) NULL, "
+                "ADD INDEX ix_question_embedding_hash (embedding_hash)"
+            ))
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        print(f"[init] interview_questions 字段迁移失败（可忽略，若字段已存在）: {e}")
 
 
 def init_interviewer_profiles(db: Session):

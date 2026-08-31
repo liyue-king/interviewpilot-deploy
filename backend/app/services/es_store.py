@@ -16,6 +16,46 @@ CHUNK_SIZE = 500   # 每段约 500 字符
 CHUNK_OVERLAP = 80  # 段间重叠字符数
 
 
+def _resume_mapping() -> dict:
+    """简历分片索引 mapping（与 store_resume_chunks 写入字段一一对应）。"""
+    return {
+        "settings": {
+            "number_of_shards": 1,
+            "number_of_replicas": 0,  # 单节点演示，副本留 0 省资源
+        },
+        "mappings": {
+            "properties": {
+                "resume_id": {"type": "long"},
+                "user_id": {"type": "long"},
+                "filename": {"type": "keyword"},
+                "position": {"type": "keyword"},
+                "difficulty": {"type": "keyword"},
+                "chunk_index": {"type": "integer"},
+                "content": {"type": "text", "analyzer": "ik_max_word"},
+            }
+        },
+    }
+
+
+def ensure_resume_index() -> None:
+    """幂等创建简历分片索引（不存在才建）。backend 启动时调用。
+
+    未显式创建时 ES 会按动态 mapping 自动建索引，但 ik 分析器、
+    字段类型不受控；显式 ensure 可保证索引结构稳定。失败仅降级，不阻塞启动。
+    """
+    es: Optional[Elasticsearch] = None
+    try:
+        es = Elasticsearch(settings.ES_HOST, request_timeout=15, max_retries=2)
+        if not es.indices.exists(index=settings.ES_INDEX):
+            es.indices.create(index=settings.ES_INDEX, body=_resume_mapping())
+            print(f"[ES-简历] 索引已创建: {settings.ES_INDEX}")
+    except Exception as e:
+        print(f"[ES-简历] 索引初始化失败（简历分片将降级为纯 MySQL）: {e}")
+    finally:
+        if es:
+            es.close()
+
+
 def _chunk_text(text: str) -> list[str]:
     """按段落 + 字符数分片，相邻段有少量重叠。"""
     if not text or not text.strip():

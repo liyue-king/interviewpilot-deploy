@@ -47,6 +47,18 @@ export function getResumeWsUrl(sessionId) {
   return `${proto}://${location.host}/api/v1/resume/ws/${sessionId}?token=${encodeURIComponent(token || '')}`
 }
 
+// ── 人事面试模块 ──
+export function startHrInterview(data) {
+  return api.post('/hr/start', data, { timeout: 120000 })
+}
+export function getHrIntro(sessionId) { return api.get(`/hr/${sessionId}/intro`) }
+export function completeHrReading(sessionId) { return api.post(`/hr/${sessionId}/reading-complete`) }
+export function getHrWsUrl(sessionId) {
+  const token = localStorage.getItem('token')
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+  return `${proto}://${location.host}/api/v1/hr/ws/${sessionId}?token=${encodeURIComponent(token || '')}`
+}
+
 export function getReport(interviewId) { return api.get(`/report/${interviewId}`) }
 export function getHistoryList(params) { return api.get('/report/history', { params }) }
 export function retrainInterview(interviewId) { return api.post(`/report/${interviewId}/retrain`) }
