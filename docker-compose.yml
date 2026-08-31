@@ -1,0 +1,150 @@
+# =============================================================================
+# InterviewPilot — AI数字面试官平台 容器编排（全栈容器化版）
+# =============================================================================
+# 一键启动（全新空库，首次启动自动建表 + 初始化数据 + 建 ES 索引）:
+#   docker compose up -d --build
+#
+# 服务清单:
+#   mysql          → 3306  (关系型数据库，空库，backend 启动时自动 create_all + init)
+#   redis          → 6379  (缓存/会话)
+#   elasticsearch  → 9200  (简历分片 + 题目语义索引，单节点，安全关闭)
+#   backend        → 8001  (FastAPI)
+#   frontend       → 80    (Nginx + Vue SPA)
+#
+# 访问: http://localhost  (前端)  /  http://localhost:8001/docs (API 文档)
+#
+# 可选增强（把 MySQL 题库 embedding 写入 ES，实现跨简历语义复用）:
+#   docker compose exec backend python -m scripts.backfill_questions_to_es --skip-classify
+# =============================================================================
+
+services:
+  # ──────────────────────────────────────────────────────────────────
+  # MySQL 8.0 — 关系型数据库（全新空库）
+  # 表结构与初始化数据由 backend 启动时自动完成:
+  #   Base.metadata.create_all → 建表;  init_db_data → 面试官画像/内置题库/字段迁移
+  # ──────────────────────────────────────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: interviewpilot-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-interviewpilot}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - interviewpilot-net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ──────────────────────────────────────────────────────────────────
+  # Redis 7 Alpine — 缓存 & 会话
+  # ──────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: interviewpilot-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - interviewpilot-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ──────────────────────────────────────────────────────────────────
+  # Elasticsearch 8.x — 简历分片存储 + 题目语义索引（dense_vector kNN）
+  # 自定义镜像（elasticsearch/Dockerfile）内置 IK 中文分词插件，
+  # 单节点、关闭安全认证（后端以无认证方式连接）。
+  # 内存: 512MB heap，宿主建议 ≥4GB。索引由 backend 启动时幂等创建。
+  # ──────────────────────────────────────────────────────────────────
+  elasticsearch:
+    build: ./elasticsearch
+    image: interviewpilot-es:8.15.3
+    container_name: interviewpilot-es
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      - bootstrap.memory_lock=false
+    ports:
+      - "${ES_PORT:-9200}:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    networks:
+      - interviewpilot-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  # ──────────────────────────────────────────────────────────────────
+  # Backend — FastAPI 后端
+  # ──────────────────────────────────────────────────────────────────
+  backend:
+    build: ./backend
+    container_name: interviewpilot-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      # 覆盖为容器内服务地址（.env 中的 localhost/虚拟机地址在此被替换）
+      - MYSQL_HOST=mysql
+      - MYSQL_PORT=3306
+      - MYSQL_PASSWORD=${MYSQL_ROOT_PASSWORD:-root}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - ES_HOST=http://elasticsearch:9200
+      - CORS_ORIGINS=http://localhost
+    ports:
+      - "8001:8001"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - interviewpilot-net
+
+  # ──────────────────────────────────────────────────────────────────
+  # Frontend — Nginx + Vue SPA（构建产物由多阶段 Dockerfile 产出）
+  # ──────────────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: /api/v1
+    container_name: interviewpilot-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - interviewpilot-net
+
+volumes:
+  mysql_data:
+  redis_data:
+  es_data:
+
+networks:
+  interviewpilot-net:
+    driver: bridge
